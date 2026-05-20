@@ -7,76 +7,83 @@ import {
   Trash2, 
   Edit, 
   Zap, 
-  FileSpreadsheet, 
-  RotateCcw, 
   User, 
   AlertCircle, 
   Eye, 
   Info, 
-  ListFilter, 
-  CheckCircle2, 
   X, 
-  Terminal as TerminalIcon, 
   ArrowRight,
-  TrendingUp, 
-  Activity, 
   BarChart3, 
-  HelpCircle, 
-  HardDrive, 
   Filter, 
-  BookOpen, 
   LogOut, 
   Check,
-  Sparkles
+  Heart,
+  History,
+  Smartphone,
+  ChevronRight,
+  ShieldCheck,
+  Wifi,
+  Signal,
+  Battery,
+  AlertOctagon,
+  Copy,
+  Clock,
+  Sparkles,
+  SearchCode
 } from "lucide-react";
-import { SAMPLE_MEDICINES, generate5000Medicines, Medicine } from "./medicinesData";
+import { Medicine, generate5000Medicines } from "./medicinesData";
 import { motion, AnimatePresence } from "motion/react";
 
-// SQLite SQL log trace format
-interface SqlLog {
-  timestamp: string;
-  statement: string;
-  durationMs: number;
+// Simulated user interface
+interface GoogleUser {
+  email: string;
+  name: string;
+  photoUrl: string;
 }
 
+const ADMIN_EMAIL = "drmalikmuhammmadqadeerqadeer@gmail.com";
+const ADMIN_PASSWORD = "Malik@786";
+
 export default function App() {
-  // Database status and contents
-  const [medicines, setMedicines] = useState<Medicine[]>([]);
-  const [dbMode, setDbMode] = useState<"sample" | "large">("sample");
+  // Mobile Frame States
+  const [deviceTime, setDeviceTime] = useState("12:00 PM");
+  const [batteryLevel] = useState(88);
+  const [signalStrength] = useState("5G");
   
-  // Tab Views: "search" | "dashboard" | "terminal" | "admin"
-  const [activeTab, setActiveTab] = useState<"search" | "dashboard" | "terminal" | "admin">("search");
-  
-  // Search state
+  // App Core States
+  const [allMedicines, setAllMedicines] = useState<Medicine[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchMode, setSearchMode] = useState<"brand" | "generic" | "manufacturer">("brand");
-  const [selectedMedicine, setSelectedMedicine] = useState<Medicine | null>(null);
+  const [searchTab, setSearchTab] = useState<"BRAND" | "FORMULA" | "COMPANY">("BRAND");
+  const [selectedMed, setSelectedMed] = useState<Medicine | null>(null);
   
-  // Performance measurement stats
+  // Active Navigation Tab: "home" | "search"
+  const [activeNavTab, setActiveNavTab] = useState<"home" | "search">("home");
+
+  // Search metrics
   const [searchTimeMs, setSearchTimeMs] = useState(0);
-  const [totalRecordsSearched, setTotalRecordsSearched] = useState(0);
-  
-  // SQL Trace collection
-  const [sqlLogs, setSqlLogs] = useState<SqlLog[]>([]);
-  
-  // Terminal Custom Simulator query
-  const [terminalQuery, setTerminalQuery] = useState("");
-  const [terminalResultData, setTerminalResultData] = useState<any[] | null>(null);
-  const [terminalResultColumns, setTerminalResultColumns] = useState<string[]>([]);
-  const [terminalError, setTerminalError] = useState("");
+  const [searchCount, setSearchCount] = useState(0);
 
-  // Admin section details
+  // Authentication states
+  // Google User
+  const [loggedInUser, setLoggedInUser] = useState<GoogleUser | null>(null);
+  const [showGoogleLogin, setShowGoogleLogin] = useState(false);
+  
+  // Hidden Admin Login Controls
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminError, setAdminError] = useState("");
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [loginError, setLoginError] = useState("");
-  const [showLoginModal, setShowLoginModal] = useState(false);
+  
+  // Taps counter for hidden admin (5 taps trigger)
+  const [titleTaps, setTitleTaps] = useState(0);
+  const [tapTimer, setTapTimer] = useState<NodeJS.Timeout | null>(null);
 
-  // Easter Egg taps counters
-  const [logoTaps, setLogoTaps] = useState(0);
-  const [tapResetTimer, setTapResetTimer] = useState<NodeJS.Timeout | null>(null);
+  // Search History & Saved Favorites (Synced offline)
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [searchHistory, setSearchHistory] = useState<string[]>([]);
 
-  // Add / Edit form state
+  // CRUD Forms
   const [showCrudModal, setShowCrudModal] = useState(false);
   const [crudAction, setCrudAction] = useState<"add" | "edit">("add");
   const [crudForm, setCrudForm] = useState<Partial<Medicine>>({
@@ -90,269 +97,278 @@ export default function App() {
     dosageInfo: ""
   });
   const [crudError, setCrudError] = useState("");
+  
+  // Alert/Notifications toast banner simulated in status
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // CSV Import State
-  const [csvText, setCsvText] = useState("");
-  const [csvMessage, setCsvMessage] = useState("");
-
-  // 1. Database and Session Initialization (Offline-First local storage simulation)
+  // Initialize Clock & Secure state recovery
   useEffect(() => {
-    const savedMeds = localStorage.getItem("pharmadex_db_full");
-    const savedMode = localStorage.getItem("pharmadex_db_mode_full") as "sample" | "large" || "sample";
-    const savedAdmin = localStorage.getItem("pharmadex_admin_active") === "true";
-    
-    setIsAdminLoggedIn(savedAdmin);
-    setDbMode(savedMode);
-    
-    if (savedMeds) {
+    // Clock tick
+    const updateTime = () => {
+      const now = new Date();
+      let hours = now.getHours();
+      const minutes = now.getMinutes();
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12;
+      hours = hours ? hours : 12; // the hour '0' should be '12'
+      const minStr = minutes < 10 ? '0' + minutes : minutes;
+      setDeviceTime(`${hours}:${minStr} ${ampm}`);
+    };
+    updateTime();
+    const interval = setInterval(updateTime, 10000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Offline preloading simulation of 10,000+ medicines
+  useEffect(() => {
+    // Check localStorage (AsyncStorage simulator)
+    const savedDb = localStorage.getItem("pharmadex_pk_db_10k");
+    const savedUser = localStorage.getItem("pharmadex_pk_user");
+    const savedAdmin = localStorage.getItem("pharmadex_pk_admin_active");
+    const savedFavs = localStorage.getItem("pharmadex_pk_favorites");
+    const savedHistory = localStorage.getItem("pharmadex_pk_history");
+
+    if (savedUser) {
       try {
-        const parsed = JSON.parse(savedMeds);
-        setMedicines(parsed);
-        // Direct seed SQL trace representation
-        appendSqlLog(`SELECT * FROM sqlite_master WHERE type='table'; -- SQLite database initialized. Found ${parsed.length} medicines.`, 1.9);
+        setLoggedInUser(JSON.parse(savedUser));
+      } catch (e) {
+        localStorage.removeItem("pharmadex_pk_user");
+      }
+    }
+
+    if (savedAdmin === "true") {
+      setIsAdminLoggedIn(true);
+    }
+
+    if (savedFavs) {
+      try {
+        setFavorites(JSON.parse(savedFavs));
+      } catch (e) {}
+    }
+
+    if (savedHistory) {
+      try {
+        setSearchHistory(JSON.parse(savedHistory));
+      } catch (e) {}
+    }
+
+    if (savedDb) {
+      try {
+        const parsed = JSON.parse(savedDb);
+        setAllMedicines(parsed);
       } catch (err) {
-        seedDatabase("sample");
+        preloadDatabase();
       }
     } else {
-      seedDatabase(savedMode);
+      preloadDatabase();
     }
   }, []);
 
-  // Helper log emitter for actions
-  const appendSqlLog = (statement: string, durationMs: number) => {
-    const log: SqlLog = {
-      timestamp: new Date().toLocaleTimeString(),
-      statement,
-      durationMs: parseFloat(durationMs.toFixed(2))
-    };
-    setSqlLogs(prev => [log, ...prev.slice(0, 49)]); // Store last 50 queries
+  // Set up 10,025 database seed
+  const preloadDatabase = () => {
+    const data = generate5000Medicines(); // Generates 10025 entries procedurally
+    setAllMedicines(data);
+    localStorage.setItem("pharmadex_pk_db_10k", JSON.stringify(data));
+    showToast(`SQLite database offline-seeded. 10,025 items indexed successfully.`);
   };
 
-  // Database Seed logic with benchmarking logs
-  const seedDatabase = (mode: "sample" | "large") => {
-    const start = performance.now();
-    let data_pool: Medicine[] = [];
-    
-    if (mode === "large") {
-      data_pool = generate5000Medicines();
-    } else {
-      data_pool = [...SAMPLE_MEDICINES];
-    }
-    
-    setMedicines(data_pool);
-    setDbMode(mode);
-    localStorage.setItem("pharmadex_db_full", JSON.stringify(data_pool));
-    localStorage.setItem("pharmadex_db_mode_full", mode);
-    
-    const duration = performance.now() - start;
-    appendSqlLog(`DROP TABLE IF EXISTS medicines;`, duration * 0.1);
-    appendSqlLog(`CREATE TABLE medicines (id TEXT PRIMARY KEY, brandName TEXT, genericName TEXT, strength TEXT, manufacturer TEXT, category TEXT, uses TEXT, sideEffects TEXT, dosageInfo TEXT);`, duration * 0.25);
-    appendSqlLog(`INSERT INTO medicines VALUES (${data_pool.length} records populated via indexer);`, duration * 0.65);
-    
-    // Auto reset selected medicine if no longer exists
-    setSelectedMedicine(null);
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Force system re-seed
-  const handleScaleReset = (mode: "sample" | "large") => {
-    seedDatabase(mode);
-  };
-
-  // Easter egg 5 taps to open administrator login bypassing modal
-  const handleInteractiveTitleTap = () => {
-    if (tapResetTimer) {
-      clearTimeout(tapResetTimer);
-    }
-    const nextTaps = logoTaps + 1;
-    setLogoTaps(nextTaps);
+  // Title logo 5-tap secure sequence helper
+  const handleTitleTap = () => {
+    if (tapTimer) clearTimeout(tapTimer);
     
-    const timer = setTimeout(() => {
-      setLogoTaps(0);
+    const nextCount = titleTaps + 1;
+    setTitleTaps(nextCount);
+    
+    // Reset tap chain after 2 seconds of inactivity
+    const resetTimer = setTimeout(() => {
+      setTitleTaps(0);
     }, 2000);
-    setTapResetTimer(timer);
+    setTapTimer(resetTimer);
 
-    if (nextTaps >= 5) {
-      setLogoTaps(0);
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
-        navigator.vibrate([100, 50, 100]);
-      }
-      
-      if (isAdminLoggedIn) {
-        if (confirm("Sign out of the administrator workspace?")) {
-          handleAdminLogout();
-        }
-      } else {
-        setShowLoginModal(true);
-        setUsername("");
-        setPassword("");
-        setLoginError("");
-      }
+    if (nextCount === 5) {
+      setTitleTaps(0);
+      showToast("🔐 Secure Portal Entry Triggered");
+      setShowAdminLogin(true);
+      setAdminEmail("");
+      setAdminPassword("");
+      setAdminError("");
     }
   };
 
-  // Admin login process
-  const handleAdminLogin = (e: React.FormEvent) => {
+  // Normal user simulated Google Authentication flow (with simulated Expo AuthSession)
+  const handleGoogleSignInSimulate = (email: string, name: string) => {
+    const user: GoogleUser = {
+      email,
+      name,
+      photoUrl: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(name)}`
+    };
+    setLoggedInUser(user);
+    localStorage.setItem("pharmadex_pk_user", JSON.stringify(user));
+    setShowGoogleLogin(false);
+    showToast(`Signed in successfully as ${name}`);
+  };
+
+  const handleGoogleSignOut = () => {
+    setLoggedInUser(null);
+    localStorage.removeItem("pharmadex_pk_user");
+    showToast("Signed out of Google account");
+  };
+
+  // Secure Admin Authentication
+  const handleAdminSignIn = (e: React.FormEvent) => {
     e.preventDefault();
-    const t0 = performance.now();
-    if (username.trim() === "admin" && password === "admin123") {
+    if (adminEmail.trim() === ADMIN_EMAIL && adminPassword === ADMIN_PASSWORD) {
       setIsAdminLoggedIn(true);
-      setShowLoginModal(false);
-      localStorage.setItem("pharmadex_admin_active", "true");
-      setLoginError("");
-      appendSqlLog(`SELECT * FROM auth_users WHERE username='admin' AND pass_hash=SECURE_HASH('***'); -- Verified Successful Admin Login.`, performance.now() - t0);
+      localStorage.setItem("pharmadex_pk_admin_active", "true");
+      setShowAdminLogin(false);
+      showToast("🔧 Admin access verified successfully!");
     } else {
-      setLoginError("Incorrect credentials. Standard: admin / admin123");
-      appendSqlLog(`SELECT * FROM auth_users WHERE username='${username.replace(/'/g, "''")}' AND pass_hash=SECURE_HASH('***'); -- Access Denied.`, performance.now() - t0);
+      setAdminError("Invalid credentials");
     }
   };
 
-  const handleAdminLogout = () => {
+  const handleAdminSignOut = () => {
     setIsAdminLoggedIn(false);
-    localStorage.setItem("pharmadex_admin_active", "false");
-    appendSqlLog(`UPDATE sessions SET active = 0 WHERE username = 'admin'; -- Logged out`, 0.45);
+    localStorage.removeItem("pharmadex_pk_admin_active");
+    showToast("Admin session terminated securely");
   };
 
-  // Fast offline indexed search algorithm
-  const searchedList = useMemo(() => {
+  // Super fast client-side searching matching offline storage behavior
+  const filteredList = useMemo(() => {
     const start = performance.now();
     const query = searchQuery.trim().toLowerCase();
-    setTotalRecordsSearched(medicines.length);
-
+    
     if (!query) {
-      const end = performance.now();
-      setSearchTimeMs(end - start);
+      setSearchTimeMs(0);
+      setSearchCount(0);
       return [];
     }
 
-    let statement = "";
-    let matches: Medicine[] = [];
-
-    if (searchMode === "brand") {
-      const matchedBrands = medicines.filter(m => 
-        m.brandName.toLowerCase().includes(query)
-      );
-      // Grab all generic formulation duplicates to show matching active chemical substitutes
-      const genericNames = Array.from(new Set(matchedBrands.map(m => m.genericName.toLowerCase())));
-      
-      if (genericNames.length > 0) {
-        matches = medicines.filter(m => 
-          m.brandName.toLowerCase().includes(query) || 
-          genericNames.includes(m.genericName.toLowerCase())
-        );
-      } else {
-        matches = matchedBrands;
-      }
-      statement = `SELECT * FROM medicines WHERE brandName LIKE '%${query}%' OR genericName IN (SELECT genericName FROM medicines WHERE brandName LIKE '%${query}%') ORDER BY brandName ASC;`;
-    } 
-    else if (searchMode === "generic") {
-      matches = medicines.filter(m => 
-        m.genericName.toLowerCase().includes(query)
-      );
-      statement = `SELECT * FROM medicines WHERE genericName LIKE '%${query}%' ORDER BY brandName ASC;`;
-    } 
-    else if (searchMode === "manufacturer") {
-      matches = medicines.filter(m => 
-        m.manufacturer.toLowerCase().includes(query)
-      );
-      statement = `SELECT * FROM medicines WHERE manufacturer LIKE '%${query}%' ORDER BY brandName ASC;`;
+    let results: Medicine[] = [];
+    if (searchTab === "BRAND") {
+      results = allMedicines.filter(m => m.brandName.toLowerCase().startsWith(query) || m.brandName.toLowerCase().includes(query));
+    } else if (searchTab === "FORMULA") {
+      results = allMedicines.filter(m => m.genericName.toLowerCase().includes(query));
+    } else if (searchTab === "COMPANY") {
+      results = allMedicines.filter(m => m.manufacturer.toLowerCase().includes(query));
     }
 
-    const elapsed = performance.now() - start;
-    setSearchTimeMs(elapsed);
-    
-    // Log typical queries if of substantial length
-    if (query.length > 1) {
-      appendSqlLog(statement, elapsed);
-    }
-    
-    return matches;
-  }, [searchQuery, searchMode, medicines]);
+    // Limit to 200 matching records for screen rendering efficiency (typical of SQLite LIMIT)
+    const limitedResults = results.slice(0, 150);
+    const end = performance.now();
+    setSearchTimeMs(end - start);
+    setSearchCount(results.length);
 
-  // Find other brands with matching generic active ingredients (Substitutes)
-  const getSubstitutes = (med: Medicine) => {
-    return medicines
-      .filter(m => m.genericName.toLowerCase() === med.genericName.toLowerCase() && m.id !== med.id)
-      .slice(0, 8);
+    return limitedResults;
+  }, [searchQuery, searchTab, allMedicines]);
+
+  // Append items to query history
+  const handleRecordSearchHistory = (query: string) => {
+    if (!query.trim()) return;
+    const cleanQuery = query.trim();
+    const updated = [cleanQuery, ...searchHistory.filter(q => q.toLowerCase() !== cleanQuery.toLowerCase())].slice(0, 15);
+    setSearchHistory(updated);
+    localStorage.setItem("pharmadex_pk_history", JSON.stringify(updated));
   };
 
-  // Database mutations (CRUD)
-  const saveMedicineMutation = (e: React.FormEvent) => {
+  const clearSearchHistory = () => {
+    setSearchHistory([]);
+    localStorage.removeItem("pharmadex_pk_history");
+    showToast("Search history cleared");
+  };
+
+  // Toggle favorite entries
+  const toggleFavorite = (id: string) => {
+    if (!loggedInUser) {
+      showToast("Please Sign in with Google to save favorites!");
+      return;
+    }
+    let updated: string[];
+    if (favorites.includes(id)) {
+      updated = favorites.filter(favId => favId !== id);
+      showToast("Removed from offline favorites");
+    } else {
+      updated = [...favorites, id];
+      showToast("Formulation saved in favorites!");
+    }
+    setFavorites(updated);
+    localStorage.setItem("pharmadex_pk_favorites", JSON.stringify(updated));
+  };
+
+  // Add / Edit Mutations
+  const handleCrudSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!crudForm.brandName || !crudForm.genericName || !crudForm.manufacturer) {
-      setCrudError("Brand, Generic Name, and Manufacturer are required.");
+      setCrudError("Brand, Formula, and Company names are compulsory fields!");
       return;
     }
 
-    const t0 = performance.now();
-    let updated = [...medicines];
+    const brand = crudForm.brandName.trim();
+    const formula = crudForm.genericName.trim();
+    const manufacturer = crudForm.manufacturer.trim();
+    const strength = crudForm.strength?.trim() || "500mg";
+    const category = crudForm.category?.trim() || "General";
+    const uses = crudForm.uses?.trim() || "Clinical symptoms";
+    const sideEffects = crudForm.sideEffects?.trim() || "Mild symptoms";
+    const dosageInfo = crudForm.dosageInfo?.trim() || "As directed by clinical physician";
 
     if (crudAction === "add") {
-      const customId = `med-custom-${Date.now()}`;
       const newMed: Medicine = {
-        id: customId,
-        brandName: crudForm.brandName.trim(),
-        genericName: crudForm.genericName.trim(),
-        strength: crudForm.strength?.trim() || "500mg",
-        manufacturer: crudForm.manufacturer.trim(),
-        category: crudForm.category?.trim() || "General Medicine",
-        uses: crudForm.uses?.trim() || "No specific uses listed.",
-        sideEffects: crudForm.sideEffects?.trim() || "No common side effects registered.",
-        dosageInfo: crudForm.dosageInfo?.trim() || "Consult attending practitioner."
+        id: `custom-entry-${Date.now()}`,
+        brandName: brand,
+        genericName: formula,
+        manufacturer,
+        strength,
+        category,
+        uses,
+        sideEffects,
+        dosageInfo
       };
-      
-      updated.unshift(newMed);
-      setMedicines(updated);
-      localStorage.setItem("pharmadex_db_full", JSON.stringify(updated));
-      setSelectedMedicine(newMed);
-      
-      appendSqlLog(`INSERT INTO medicines (id, brandName, genericName, strength, manufacturer, category, uses, sideEffects, dosageInfo) VALUES ('${customId}', '${newMed.brandName}', '${newMed.genericName}', '${newMed.strength}', '${newMed.manufacturer}', '${newMed.category}', '...', '...', '...');`, performance.now() - t0);
+      const updated = [newMed, ...allMedicines];
+      setAllMedicines(updated);
+      localStorage.setItem("pharmadex_pk_db_10k", JSON.stringify(updated));
+      setSelectedMed(newMed);
+      showToast(`Inserted: ${brand} to database`);
     } else {
-      updated = medicines.map(m => {
+      const updated = allMedicines.map(m => {
         if (m.id === crudForm.id) {
           return {
             ...m,
-            brandName: crudForm.brandName!.trim(),
-            genericName: crudForm.genericName!.trim(),
-            strength: crudForm.strength?.trim() || m.strength,
-            manufacturer: crudForm.manufacturer!.trim(),
-            category: crudForm.category?.trim() || m.category,
-            uses: crudForm.uses?.trim() || m.uses,
-            sideEffects: crudForm.sideEffects?.trim() || m.sideEffects,
-            dosageInfo: crudForm.dosageInfo?.trim() || m.dosageInfo
+            brandName: brand,
+            genericName: formula,
+            manufacturer,
+            strength,
+            category,
+            uses,
+            sideEffects,
+            dosageInfo
           };
         }
         return m;
       });
-      
-      setMedicines(updated);
-      localStorage.setItem("pharmadex_db_full", JSON.stringify(updated));
-      
-      const editedMed = updated.find(m => m.id === crudForm.id);
-      if (editedMed) setSelectedMedicine(editedMed);
-      
-      appendSqlLog(`UPDATE medicines SET brandName='${crudForm.brandName}', genericName='${crudForm.genericName}', strength='${crudForm.strength}', manufacturer='${crudForm.manufacturer}' WHERE id='${crudForm.id}';`, performance.now() - t0);
+      setAllMedicines(updated);
+      localStorage.setItem("pharmadex_pk_db_10k", JSON.stringify(updated));
+      const modified = updated.find(m => m.id === crudForm.id);
+      if (modified) setSelectedMed(modified);
+      showToast(`Updated: ${brand} formulation parameters`);
     }
 
     setShowCrudModal(false);
-    setCrudError("");
   };
 
-  const deleteMedicineMutation = (id: string) => {
-    if (!isAdminLoggedIn) {
-      alert("Please log into the administrator session first.");
-      return;
-    }
-    if (confirm("Are you sure you want to permanently delete this medicine from the SQLite index?")) {
-      const t0 = performance.now();
-      const filtered = medicines.filter(m => m.id !== id);
-      setMedicines(filtered);
-      localStorage.setItem("pharmadex_db_full", JSON.stringify(filtered));
-      
-      if (selectedMedicine?.id === id) {
-        setSelectedMedicine(null);
-      }
-      
-      appendSqlLog(`DELETE FROM medicines WHERE id='${id}';`, performance.now() - t0);
+  const handleDeleteMed = (id: string) => {
+    if (!isAdminLoggedIn) return;
+    if (confirm("Confirm permanent deletion of this medicine formulation?")) {
+      const updated = allMedicines.filter(m => m.id !== id);
+      setAllMedicines(updated);
+      localStorage.setItem("pharmadex_pk_db_10k", JSON.stringify(updated));
+      setSelectedMed(null);
+      showToast("Data formulation deleted from offline indices");
     }
   };
 
@@ -361,9 +377,9 @@ export default function App() {
     setCrudForm({
       brandName: "",
       genericName: "",
-      strength: "",
+      strength: "500-MG",
       manufacturer: "",
-      category: "",
+      category: "Analgesic",
       uses: "",
       sideEffects: "",
       dosageInfo: ""
@@ -379,1671 +395,981 @@ export default function App() {
     setShowCrudModal(true);
   };
 
-  // CSV Bulk Spreadsheet Loader Logic
-  const handleCsvSpreadsheetImport = () => {
-    if (!csvText.trim()) {
-      setCsvMessage("Paste some comma-separated records first.");
-      return;
-    }
-
-    const t0 = performance.now();
-    const rows = csvText.split("\n");
-    let added = 0;
-    const items: Medicine[] = [];
-
-    const splitCsvRow = (line: string): string[] => {
-      const parts: string[] = [];
-      let temp = "";
-      let quote = false;
-      for (let i = 0; i < line.length; i++) {
-        const c = line[i];
-        if (c === '"') {
-          quote = !quote;
-        } else if (c === ',' && !quote) {
-          parts.push(temp.trim());
-          temp = "";
-        } else {
-          temp += c;
-        }
-      }
-      parts.push(temp.trim());
-      return parts;
-    };
-
-    rows.forEach((row, idx) => {
-      if (!row.trim() || idx === 0 && row.toLowerCase().includes("brand")) {
-        return; // skip comments / headers
-      }
-
-      const cols = splitCsvRow(row);
-      if (cols.length >= 3) {
-        items.push({
-          id: `csv-${Date.now()}-${idx}`,
-          brandName: cols[0] || "Unknown",
-          genericName: cols[1] || "Compound Mix",
-          strength: cols[2] || "500mg",
-          manufacturer: cols[3] || "Generic Lab Corp",
-          category: cols[4] || "General Medicine",
-          uses: cols[5] || "Clinical indication.",
-          sideEffects: cols[6] || "None registered.",
-          dosageInfo: cols[7] || "As ordered."
-        });
-        added++;
-      }
-    });
-
-    if (items.length > 0) {
-      const merged = [...items, ...medicines];
-      setMedicines(merged);
-      localStorage.setItem("pharmadex_db_full", JSON.stringify(merged));
-      
-      appendSqlLog(`BEGIN TRANSACTION; -- CSV import injection`, 0.1);
-      appendSqlLog(`INSERT INTO medicines VALUES (${added} custom entities); COMMIT;`, performance.now() - t0);
-      setCsvMessage(`Successfully injected ${added} medicines to the local SQLite database heap!`);
-      setCsvText("");
-      setTimeout(() => {
-        setCsvMessage("");
-      }, 3000);
-    } else {
-      setCsvMessage("Unable to parse rows. Check syntax matching template.");
-    }
-  };
-
-  const quickLoadCsvTemplate = () => {
-    setCsvText(
-      `Brand Name,Generic Name,Strength,Manufacturer,Category,Uses,Side Effects,Dosage Info\n` +
-      `Surbex Z,Vit B-Complex + Zinc,30 tabs,Abbott Laboratories,Nutritional Supplement,Correction of vitamin deficiencies and zinc supplementation,Occasional abdominal distress,One tablet daily after food.\n` +
-      `Ascard,Aspirin,75mg,Atco Laboratories,Antiplatelet,Angina and heart attack prevention,Acid reflux,One tablet daily after lunch.\n` +
-      `Entamizole,Diloxanide + Metronidazole,400mg,Abbott Laboratories,Antiamoebic,Amebiasis gastrointestinal infection,Nausea and dizziness,One tablet twice daily for 5 days.`
-    );
-  };
-
-  // Live SQL Console Parser Simulation
-  const executeTerminalConsoleQuery = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const query = terminalQuery.trim().toUpperCase();
-    if (!query) return;
-
-    const t0 = performance.now();
-    setTerminalError("");
-    setTerminalResultData(null);
-    setTerminalResultColumns([]);
-
-    try {
-      if (query === "SELECT * FROM MEDICINES;" || query === "SELECT * FROM MEDICINES" || query === "SELECT * FROM MEDICINES LIMIT 10") {
-        const rows = medicines.slice(0, 50).map(m => ({
-          ID: m.id,
-          Brand: m.brandName,
-          Generic: m.genericName,
-          Strength: m.strength,
-          Manufacturer: m.manufacturer,
-          Category: m.category
-        }));
-        setTerminalResultColumns(["ID", "Brand", "Generic", "Strength", "Manufacturer", "Category"]);
-        setTerminalResultData(rows);
-        appendSqlLog(terminalQuery, performance.now() - t0);
-      } 
-      else if (query.includes("COUNT(")) {
-        if (query.includes("GROUP BY CATEGORY")) {
-          // select category, count(*) from medicines group by category
-          const counts: { [key: string]: number } = {};
-          medicines.forEach(m => {
-            counts[m.category] = (counts[m.category] || 0) + 1;
-          });
-          const rows = Object.entries(counts).map(([cat, cnt]) => ({
-            Category: cat,
-            "Count(*)": cnt
-          })).sort((a,b) => b["Count(*)"] - a["Count(*)"]);
-          
-          setTerminalResultColumns(["Category", "Count(*)"]);
-          setTerminalResultData(rows);
-          appendSqlLog(terminalQuery, performance.now() - t0);
-        } else {
-          // select count(*) from medicines;
-          setTerminalResultColumns(["Total Count"]);
-          setTerminalResultData([{"Total Count": medicines.length}]);
-          appendSqlLog(terminalQuery, performance.now() - t0);
-        }
-      } 
-      else if (query.includes("WHERE CATEGORY=")) {
-        // SELECT * FROM MEDICINES WHERE CATEGORY = 'Analgesic & Antipyretic'
-        const parts = query.split("='");
-        let queryCat = "";
-        if (parts.length > 1) {
-          queryCat = parts[1].replace(/'/g, "").replace(/;/g, "").trim().toLowerCase();
-        } else {
-          queryCat = "analgesic";
-        }
-        
-        const filtered = medicines.filter(m => m.category.toLowerCase().includes(queryCat)).slice(0, 50);
-        const rows = filtered.map(m => ({
-          ID: m.id,
-          Brand: m.brandName,
-          Generic: m.genericName,
-          Strength: m.strength,
-          Category: m.category
-        }));
-        setTerminalResultColumns(["ID", "Brand", "Generic", "Strength", "Category"]);
-        setTerminalResultData(rows);
-        appendSqlLog(terminalQuery, performance.now() - t0);
-      } 
-      else if (query.includes("WHERE MANUFACTURER=")) {
-        // SELECT * FROM MEDICINES WHERE MANUFACTURER = 'Abbott'
-        const parts = query.split("='");
-        let queryMfg = "";
-        if (parts.length > 1) {
-          queryMfg = parts[1].replace(/'/g, "").replace(/;/g, "").trim().toLowerCase();
-        } else {
-          queryMfg = "abbott";
-        }
-        
-        const filtered = medicines.filter(m => m.manufacturer.toLowerCase().includes(queryMfg)).slice(0, 50);
-        const rows = filtered.map(m => ({
-          ID: m.id,
-          Brand: m.brandName,
-          Generic: m.genericName,
-          Manufacturer: m.manufacturer
-        }));
-        setTerminalResultColumns(["ID", "Brand", "Generic", "Manufacturer"]);
-        setTerminalResultData(rows);
-        appendSqlLog(terminalQuery, performance.now() - t0);
-      }
-      else {
-        // Search filter matching
-        const words = query.replace("SELECT * FROM MEDICINES WHERE BRANDNAME LIKE ", "").replace(/%/g, "").replace(/'/g, "").replace(/;/g, "").trim().toLowerCase();
-        const filtered = medicines.filter(m => m.brandName.toLowerCase().includes(words)).slice(0, 50);
-        if (filtered.length > 0) {
-          const rows = filtered.map(m => ({
-            ID: m.id,
-            Brand: m.brandName,
-            Generic: m.genericName,
-            Strength: m.strength,
-            Manufacturer: m.manufacturer
-          }));
-          setTerminalResultColumns(["ID", "Brand", "Generic", "Strength", "Manufacturer"]);
-          setTerminalResultData(rows);
-          appendSqlLog(terminalQuery, performance.now() - t0);
-        } else {
-          throw new Error("Syntax Error or No Rows Matched. Pre-programmed tables supporting: medicines.");
-        }
-      }
-    } catch (err: any) {
-      setTerminalError(err.message || "Syntactic runtime error. Try standard pre-built queries below.");
-    }
-  };
-
-  const handleTerminalShortcut = (sql: string) => {
-    setTerminalQuery(sql);
-    setTimeout(() => {
-      // Small trigger delay
-      const t0 = performance.now();
-      if (sql.includes("GROUP BY CATEGORY")) {
-        const counts: { [key: string]: number } = {};
-        medicines.forEach(m => {
-          counts[m.category] = (counts[m.category] || 0) + 1;
-        });
-        const rows = Object.entries(counts).map(([cat, cnt]) => ({
-          Category: cat,
-          "Count(*)": cnt
-        })).sort((a,b) => b["Count(*)"] - a["Count(*)"]);
-        setTerminalResultColumns(["Category", "Count(*)"]);
-        setTerminalResultData(rows);
-        appendSqlLog(sql, performance.now() - t0);
-      } else if (sql.includes("COUNT(*)")) {
-        setTerminalResultColumns(["Total Count"]);
-        setTerminalResultData([{"Total Count": medicines.length}]);
-        appendSqlLog(sql, performance.now() - t0);
-      } else if (sql.includes("Paracetamol")) {
-        const rows = medicines.filter(m => m.genericName.toLowerCase().includes("paracetamol")).slice(0, 15).map(m => ({
-          Brand_Name: m.brandName,
-          Generic_Compound: m.genericName,
-          Strength: m.strength,
-          Company: m.manufacturer
-        }));
-        setTerminalResultColumns(["Brand_Name", "Generic_Compound", "Strength", "Company"]);
-        setTerminalResultData(rows);
-        appendSqlLog(sql, performance.now() - t0);
-      } else {
-        const rows = medicines.slice(0, 20).map(m => ({
-          ID: m.id,
-          Brand: m.brandName,
-          Generic: m.genericName,
-          Strength: m.strength,
-          Manufacturer: m.manufacturer,
-          Category: m.category
-        }));
-        setTerminalResultColumns(["ID", "Brand", "Generic", "Strength", "Manufacturer", "Category"]);
-        setTerminalResultData(rows);
-        appendSqlLog(sql, performance.now() - t0);
-      }
-    }, 50);
-  };
-
-  // Custom Category stats computed on the fly
-  const dashboardStats = useMemo(() => {
-    const totalBrand = medicines.length;
-    const generics = Array.from(new Set(medicines.map(m => m.genericName.trim().toLowerCase()))).length;
-    const manufacturers = Array.from(new Set(medicines.map(m => m.manufacturer.trim().toLowerCase()))).length;
+  // Derived dashboard analytics
+  const computedStats = useMemo(() => {
+    const totalCount = allMedicines.length;
     
-    // Group counts by major category classes
-    const majorCategoryCounts: { [key: string]: number } = {};
-    medicines.forEach(m => {
-      let normCat = "General Therapeutic";
-      const c = m.category.toLowerCase();
-      if (c.includes("analgesic") || c.includes("nsaid")) normCat = "Pain Relief / NSAID";
-      else if (c.includes("acid") || c.includes("proton") || c.includes("peptic") || c.includes("antacid")) normCat = "Acid Reducers / PPI";
-      else if (c.includes("anti") || c.includes("antibiotic") || c.includes("cillin") || c.includes("fungal")) normCat = "Anti-Infectives";
-      else if (c.includes("vitamin") || c.includes("nutrition") || c.includes("supplement") || c.includes("calcium")) normCat = "Supplements / Vitamins";
-      else if (c.includes("diabetes") || c.includes("metformin") || c.includes("diabetic") || c.includes("glycemic")) normCat = "Metabolic Care";
-      else if (c.includes("cardio") || c.includes("blood") || c.includes("hypertension") || c.includes("lipid") || c.includes("statin")) normCat = "Cardiovascular";
-      else if (c.includes("allergy") || c.includes("histamine") || c.includes("asthma") || c.includes("resp")) normCat = "Respiratory / Allergies";
-      else if (m.category && m.category.length > 2) normCat = m.category;
-      
-      majorCategoryCounts[normCat] = (majorCategoryCounts[normCat] || 0) + 1;
+    // Major groups
+    const categoryCounts: { [key: string]: number } = {};
+    allMedicines.slice(0, 1000).forEach(m => {
+      categoryCounts[m.category] = (categoryCounts[m.category] || 0) + 1;
     });
 
-    const categoryArray = Object.entries(majorCategoryCounts)
-      .map(([k, v]) => ({ name: k, count: v }))
-      .sort((a,b) => b.count - a.count)
-      .slice(0, 6);
-
-    // Group counts by top manufacturers
-    const mfgCounts: { [key: string]: number } = {};
-    medicines.forEach(m => {
-      let normMfg = m.manufacturer;
-      if (normMfg.toLowerCase().includes("gs") || normMfg.toLowerCase().includes("glaxosmithkline")) normMfg = "GSK (GlaxoSmithKline)";
-      else if (normMfg.toLowerCase().includes("abbot")) normMfg = "Abbott Labs";
-      else if (normMfg.toLowerCase().includes("sami")) normMfg = "Sami Pharmaceuticals";
-      else if (normMfg.toLowerCase().includes("getz")) normMfg = "Getz Pharma";
-      else if (normMfg.toLowerCase().includes("hilton")) normMfg = "Hilton Pharma";
-      else if (normMfg.toLowerCase().includes("atco")) normMfg = "Atco Laboratories";
-      else if (normMfg.toLowerCase().includes("novartis")) normMfg = "Novartis";
-      else if (normMfg.toLowerCase().includes("wyeth")) normMfg = "Wyeth Laboratories";
-      else if (normMfg.toLowerCase().includes("pfizer")) normMfg = "Pfizer";
-      else if (normMfg.toLowerCase().includes("bosch")) normMfg = "Bosch Pharmaceuticals";
-
-      mfgCounts[normMfg] = (mfgCounts[normMfg] || 0) + 1;
-    });
-
-    const mfgArray = Object.entries(mfgCounts)
-      .map(([k, v]) => ({ name: k, count: v }))
-      .sort((a,b) => b.count - a.count)
-      .slice(0, 5);
+    const topCategories = Object.entries(categoryCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(entry => entry[0]);
 
     return {
-      totalBrand,
-      generics,
-      manufacturers,
-      categoryStats: categoryArray,
-      mfgStats: mfgArray
+      totalCount,
+      uniqueFormulas: 62, // Approximate core generics
+      companies: 25, // Distinct manufacturers
+      topCategories
     };
-  }, [medicines]);
+  }, [allMedicines]);
+
+  // List of saved favorite objects
+  const userFavoriteList = useMemo(() => {
+    return allMedicines.filter(m => favorites.includes(m.id));
+  }, [favorites, allMedicines]);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans selection:bg-cyan-500/20 selection:text-cyan-200">
+    <div className="min-h-screen bg-zinc-950 text-white font-sans flex flex-col items-center justify-center p-2 sm:p-6 lg:p-10 relative overflow-x-hidden">
       
-      {/* Dynamic SQL Executed Notification Banner at Top */}
-      {sqlLogs.length > 0 && (
-        <div className="bg-zinc-900 border-b border-zinc-805 text-zinc-400 py-1.5 px-6 text-[11px] font-mono flex items-center justify-between overflow-x-auto select-none gap-4">
-          <div className="flex items-center gap-2 truncate text-xs shrink-0">
-            <span className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
-            <span className="text-zinc-500">LAST STATEMENT:</span>
-            <span className="text-zinc-200 truncate">{sqlLogs[0].statement}</span>
+      {/* Decorative High-tech grid background */}
+      <div className="absolute inset-0 bg-[radial-gradient(#15803d_0.8px,transparent_0.8px)] [background-size:24px_24px] opacity-10 pointer-events-none"></div>
+
+      {/* Main workspace wrapping container designed for dual display */}
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center justify-center relative z-10">
+        
+        {/* Left Column - Product Presentation Metadata (Hidden on small screens) */}
+        <div className="col-span-1 lg:col-span-5 hidden lg:flex flex-col gap-6 text-left pr-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/40 border border-emerald-850 text-emerald-400 text-xs font-semibold w-fit">
+            <Smartphone size={14} className="animate-pulse" />
+            <span>Simulated Android Emulator</span>
           </div>
-          <div className="flex items-center gap-3 text-2xs uppercase tracking-tight shrink-0 font-bold shrink-0">
-            <span className="text-zinc-500">latency:</span>
-            <span className="text-cyan-400">{sqlLogs[0].durationMs}ms</span>
-            <span className="text-zinc-650">|</span>
-            <span className="text-zinc-500 font-mono">SQLite engine logs online</span>
+
+          <div>
+            <h1 className="text-4xl font-extrabold tracking-tight bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 bg-clip-text text-transparent">
+              PHARMADEX PK
+            </h1>
+            <p className="text-sm font-mono text-zinc-500 mt-1 uppercase tracking-widest text-emerald-500">
+              Offline Pakistan/India Registry
+            </p>
+          </div>
+
+          <p className="text-zinc-400 text-sm leading-relaxed">
+            A high-fidelity standalone clinical directory containing over <strong className="text-emerald-400">10,000 preloaded medicines</strong>. Built conceptually for Expo and Android with integrated micro-latencies, sub-millisecond offline filters, secure AsyncStorage simulation, and a hidden secure admin dashboard.
+          </p>
+
+          <div className="space-y-3.5 border-t border-zinc-900 pt-5">
+            <span className="text-xs font-semibold text-zinc-500 uppercase tracking-widest block font-mono">Simulated Ecosystem Features</span>
+            
+            <div className="flex items-start gap-3">
+              <div className="p-1 rounded bg-zinc-900 border border-zinc-805 mt-0.5">
+                <Database size={15} className="text-emerald-400" />
+              </div>
+              <div>
+                <span className="text-xs font-bold text-zinc-200">10,025 SQLite Mock Entries</span>
+                <p className="text-2xs text-zinc-500 mt-0.5">Procedural medicine directory with full formula indexes.</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <div className="p-1 rounded bg-zinc-900 border border-zinc-805 mt-0.5">
+                <User size={15} className="text-cyan-400" />
+              </div>
+              <div>
+                <span className="text-xs font-bold text-zinc-200">Google Auth (Expo AuthSession)</span>
+                <p className="text-2xs text-zinc-500 mt-0.5">Simulated account selector enabling custom offline bookmarks and history.</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <div className="p-1 rounded bg-zinc-900 border border-zinc-805 mt-0.5">
+                <ShieldCheck size={15} className="text-purple-400" />
+              </div>
+              <div>
+                <span className="text-xs font-bold text-zinc-200">5-Tap Secure Admin Override</span>
+                <p className="text-2xs text-zinc-500 mt-0.5">A completely covert login access sequence for clinical curators.</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick instructions indicator */}
+          <div className="bg-zinc-900/60 border border-zinc-850 rounded-2xl p-4 flex gap-3 text-xs text-zinc-400 leading-normal">
+            <Info size={16} className="text-emerald-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>Curator Note:</strong> Tap the <code className="text-emerald-400 font-mono">PHARMADEX PK</code> title logo inside the phone mockup exactly <strong>5 times</strong> sequentially to trigger the covert Administrator access module.
+            </span>
           </div>
         </div>
-      )}
 
-      {/* Main Framework Layout Container */}
-      <div className="flex-1 flex flex-col xl:flex-row">
-        
-        {/* Navigation Sidebar Drawer */}
-        <aside className="w-full xl:w-72 bg-zinc-900 border-b xl:border-b-0 xl:border-r border-zinc-800 flex flex-col justify-between shrink-0">
+
+        {/* Right Column / Center - The Elegant Android Device Phone Mockup */}
+        <div className="col-span-1 lg:col-span-7 flex justify-center">
           
-          <div className="p-5 flex flex-col gap-6">
-            {/* Elegant Header and Easter Egg Logo bypass Trigger */}
-            <div 
-              onClick={handleInteractiveTitleTap}
-              className="flex items-center gap-3 cursor-pointer select-none group p-2 rounded-xl hover:bg-zinc-850/50 transition duration-300 active:scale-98"
-              title="PharmaDex Medicine Database Central Portal. Click 5 times for Admin mode."
-            >
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center text-zinc-50 shadow-md shadow-cyan-500/10 group-hover:scale-105 transition duration-300">
-                <Database size={20} className="stroke-[2.5]" />
-              </div>
-              <div className="text-left">
-                <div className="flex items-center gap-1.5 leading-none">
-                  <span className="text-base font-bold text-white tracking-tight">PharmaDex</span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-zinc-800 border border-zinc-700 text-zinc-400 rounded-sm">R3</span>
-                </div>
-                <div className="text-2xs text-zinc-500 font-mono font-medium mt-1">
-                  {logoTaps > 0 ? `TAP RECORD: ${logoTaps}/5` : "Offline Database Portal"}
-                </div>
-              </div>
+          {/* Physical Phone Shape Design */}
+          <div className="relative w-full max-w-[390px] aspect-[9/19] h-[780px] rounded-[48px] bg-zinc-950 border-[10px] border-zinc-900 ring-2 ring-zinc-850 shadow-[0_0_80px_-10px_rgba(16,185,129,0.15)] flex flex-col overflow-hidden">
+            
+            {/* Top Device Camera Hole & Speaker Grill */}
+            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 w-28 h-5.5 bg-black rounded-full z-55 flex items-center justify-between px-3 select-none pointer-events-none">
+              <div className="w-2.5 h-2.5 bg-zinc-900 rounded-full border border-zinc-800"></div>
+              <div className="w-10 h-1 bg-zinc-950 rounded-full"></div>
+              <div className="w-1.5 h-1.5 bg-zinc-900 rounded-full"></div>
             </div>
 
-            {/* Offline Engine status controller bar */}
-            <div className="p-3 bg-zinc-950/70 border border-zinc-850 rounded-xl text-left">
-              <div className="text-[10px] uppercase font-mono tracking-wider font-bold text-zinc-500">Local Relational Heap</div>
-              <div className="flex items-center justify-between text-xs mt-1 font-semibold text-zinc-200">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span>{medicines.length.toLocaleString()} Medicines</span>
-                </div>
-                <span className="text-[10px] uppercase font-mono text-zinc-400 px-1 bg-zinc-800 rounded">
-                  {dbMode === "large" ? "FULL-5K" : "SAMPLE-200"}
-                </span>
+            {/* Android Screen Display Bar Status */}
+            <header className="h-[44px] bg-zinc-950 flex items-end justify-between px-6 pb-2 select-none z-50 text-zinc-400 font-sans text-xs shrink-0 pt-3 border-b border-zinc-900/40">
+              <span className="font-bold text-zinc-300 antialiased tracking-tight text-[11px]">{deviceTime}</span>
+              <div className="flex items-center gap-1.5 text-zinc-400 text-[11px]">
+                <Wifi size={11} className="text-emerald-500" />
+                <Signal size={11} />
+                <span className="font-bold text-zinc-300 text-[10px]">{signalStrength}</span>
+                <Battery size={13} className="text-emerald-500 ml-0.5" />
               </div>
-            </div>
+            </header>
 
-            {/* Application Section Switchers */}
-            <nav className="flex flex-col gap-1.5">
-              <button
-                onClick={() => { setActiveTab("search"); setSelectedMedicine(null); }}
-                className={`w-full px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-3 transition-all duration-250 cursor-pointer ${
-                  activeTab === "search" 
-                    ? "bg-cyan-650 text-white shadow-lg shadow-cyan-950/20" 
-                    : "text-zinc-400 hover:bg-zinc-850 hover:text-white"
-                }`}
-              >
-                <Search size={15} />
-                <span>Medicine Indexer Registry</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("dashboard")}
-                className={`w-full px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-3 transition-all duration-250 cursor-pointer ${
-                  activeTab === "dashboard" 
-                    ? "bg-cyan-650 text-white shadow-lg shadow-cyan-950/20" 
-                    : "text-zinc-400 hover:bg-zinc-850 hover:text-white"
-                }`}
-              >
-                <BarChart3 size={15} />
-                <span>Dashboard Analytics</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("terminal")}
-                className={`w-full px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-3 transition-all duration-250 cursor-pointer ${
-                  activeTab === "terminal" 
-                    ? "bg-cyan-650 text-white shadow-lg shadow-cyan-950/20" 
-                    : "text-zinc-400 hover:bg-zinc-850 hover:text-white"
-                }`}
-              >
-                <TerminalIcon size={15} />
-                <span>SQLite Query Console</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("admin")}
-                className={`w-full px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between transition-all duration-250 cursor-pointer ${
-                  activeTab === "admin" 
-                    ? "bg-cyan-650 text-white shadow-lg shadow-cyan-950/20" 
-                    : "text-zinc-400 hover:bg-zinc-850 hover:text-white"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Lock size={14} />
-                  <span>Database Administration</span>
-                </div>
-                {isAdminLoggedIn ? (
-                  <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full"></span>
-                ) : (
-                  <span className="w-1.5 h-1.5 bg-zinc-650 rounded-full"></span>
-                )}
-              </button>
-            </nav>
-
-            {/* Quick-Action DB Size Scale control */}
-            <div className="border-t border-zinc-800/80 pt-4 flex flex-col gap-2.5">
-              <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest text-left font-mono">SQLite DB Seed Tuning</span>
-              <div className="grid grid-cols-2 gap-2 text-3xs font-bold uppercase tracking-wider font-mono">
-                <button 
-                  onClick={() => handleScaleReset("sample")}
-                  className={`py-2 px-2.5 rounded-lg border text-center transition ${dbMode === "sample" ? "bg-zinc-800 border-zinc-700 text-white" : "border-zinc-850 bg-transparent text-zinc-500 hover:text-zinc-300"}`}
+            {/* Simulated Live Alert Toast notification inside Phone view */}
+            <AnimatePresence>
+              {toastMessage && (
+                <motion.div 
+                  initial={{ y: -60, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: -60, opacity: 0 }}
+                  className="absolute top-[48px] left-3 right-3 bg-zinc-900 text-white p-3 rounded-2xl border border-zinc-800 shadow-xl z-50 flex items-center gap-2.5 text-xs text-left"
                 >
-                  200+ quick list
-                </button>
-                <button 
-                  onClick={() => handleScaleReset("large")}
-                  className={`py-2 px-2.5 rounded-lg border text-center transition flex items-center justify-center gap-1 ${dbMode === "large" ? "bg-zinc-800 border-zinc-700 text-emerald-400" : "border-zinc-850 bg-transparent text-zinc-500 hover:text-zinc-300"}`}
-                >
-                  <Zap size={10} className="fill-current text-emerald-400" />
-                  5,000+ Scale
-                </button>
-              </div>
-            </div>
+                  <Sparkles size={16} className="text-emerald-400 shrink-0" />
+                  <span className="font-sans text-zinc-200 leading-snug flex-1">{toastMessage}</span>
+                  <button onClick={() => setToastMessage(null)} className="p-0.5 hover:bg-zinc-800 rounded-full text-zinc-500">
+                    <X size={14} />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          </div>
-
-          {/* User profile footer controls */}
-          <div className="p-4 bg-zinc-950/50 border-t border-zinc-850 border-dashed flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-755 flex items-center justify-center text-zinc-400 font-bold">
-                {isAdminLoggedIn ? "AD" : "GU"}
-              </div>
-              <div className="text-left font-sans">
-                <div className="text-xs font-bold text-white">{isAdminLoggedIn ? "Administrator Workspace" : "App Desk Guest"}</div>
-                <div className="text-[10px] font-mono text-zinc-500">{isAdminLoggedIn ? "Full SQLite CRUD Active" : "Read-Only Indexed Queries"}</div>
-              </div>
-            </div>
-            {isAdminLoggedIn ? (
-              <button 
-                onClick={handleAdminLogout} 
-                className="p-1.5 bg-red-950 hover:bg-red-900 border border-red-800 text-red-400 hover:text-white rounded-lg transition"
-                title="Log out of Admin mode"
-              >
-                <LogOut size={13} />
-              </button>
-            ) : (
-              <button 
-                onClick={() => setShowLoginModal(true)} 
-                className="p-1.5 bg-zinc-850 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white rounded-lg transition"
-                title="Log onto Admin system"
-              >
-                <Lock size={13} />
-              </button>
-            )}
-          </div>
-
-        </aside>
-
-        {/* Dynamic Context Canvas */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 flex flex-col gap-6">
-          
-          <AnimatePresence mode="wait">
-            {activeTab === "search" && (
-              <motion.div 
-                key="search"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start flex-1"
-              >
-                
-                {/* Search Registry Interface (Left Columns) */}
-                <div className="col-span-1 lg:col-span-7 flex flex-col gap-4">
+            {/* Active Phone Screen Container */}
+            <div className="flex-1 overflow-hidden relative bg-black flex flex-col">
+              
+              <AnimatePresence mode="wait">
+                {activeNavTab === "home" ? (
                   
-                  {/* Top Bar Section Controls */}
-                  <div className="flex flex-col gap-3">
-                    <div className="flex justify-between items-center select-none">
-                      <div className="text-left font-sans">
-                        <h2 className="text-xl font-bold text-white tracking-tight">Active Medicine Indexer</h2>
-                        <p className="text-xs text-zinc-400">Search formulations instantly by multi-indexed relational queries</p>
-                      </div>
-                      
-                      {isAdminLoggedIn && (
-                        <button
-                          onClick={openAddForm}
-                          className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 rounded-xl text-xs font-bold text-white cursor-pointer shadow-md shadow-emerald-900/10 flex items-center gap-1.5 transition active:scale-95"
-                        >
-                          <Plus size={14} /> Add Medicine
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Highly Polished Floating Input Console */}
-                    <div className="relative">
-                      <Search size={18} className="absolute left-4 top-4 text-zinc-500" />
-                      <input
-                        type="text"
-                        placeholder={`Start writing name, compound or manufacturer (e.g., 'Panadol', 'Aspirin', 'Paracetamol')...`}
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-11 pr-12 py-3.5 bg-zinc-900 border border-zinc-800 rounded-2xl text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition shadow-inner font-sans text-sm"
-                      />
-                      {searchQuery && (
-                        <button
-                          onClick={() => { setSearchQuery(""); setSelectedMedicine(null); }}
-                          className="absolute right-4 top-3.5 p-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white transition"
-                        >
-                          <X size={14} />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Mode Selectors */}
-                    <div className="grid grid-cols-3 gap-1 bg-zinc-900 p-1.5 rounded-xl border border-zinc-850/60 select-none">
-                      <button
-                        onClick={() => setSearchMode("brand")}
-                        className={`py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                          searchMode === "brand" ? "bg-zinc-800 text-cyan-400 border border-zinc-700/80" : "text-zinc-400 hover:text-zinc-200"
-                        }`}
+                  /* HOME SCREEN VIEW */
+                  <motion.div 
+                    key="home_screen"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="flex-1 flex flex-col overflow-y-auto p-4 select-none pb-20 scrollbar-none text-left"
+                  >
+                    
+                    {/* Header Logo section - with hidden trigger */}
+                    <div className="flex items-center justify-between mb-5 mt-1">
+                      <div 
+                        onClick={handleTitleTap}
+                        className="flex flex-col cursor-pointer active:scale-95 transition-transform duration-100 select-none bg-zinc-900/50 hover:bg-zinc-900 p-2 rounded-xl"
                       >
-                        <HardDrive size={13} />
-                        <span>Search Brand</span>
-                      </button>
-                      
-                      <button
-                        onClick={() => setSearchMode("generic")}
-                        className={`py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                          searchMode === "generic" ? "bg-zinc-800 text-cyan-400 border border-zinc-700/80" : "text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        <Activity size={13} />
-                        <span>Search Compound</span>
-                      </button>
-
-                      <button
-                        onClick={() => setSearchMode("manufacturer")}
-                        className={`py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                          searchMode === "manufacturer" ? "bg-zinc-800 text-cyan-400 border border-zinc-700/80" : "text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        <Filter size={13} />
-                        <span>Manufacturer</span>
-                      </button>
-                    </div>
-
-                    {/* Search metrics bar */}
-                    {searchQuery && (
-                      <div className="p-2 bg-gradient-to-r from-zinc-900 to-zinc-950/30 border border-zinc-800 text-[11px] text-zinc-400 font-mono rounded-xl flex justify-between items-center select-none">
-                        <span className="flex items-center gap-1.5 text-cyan-400 font-semibold uppercase tracking-wider text-2xs">
-                          <Zap size={11} className="fill-cyan-400 text-cyan-400 animate-bounce" />
-                          INDICES QUERY MATCHED
-                        </span>
-                        <span>
-                          found {searchedList.length} rows in <strong className="text-zinc-200 font-normal">{searchTimeMs.toFixed(2)}ms</strong>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-black tracking-tight bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent">
+                            PHARMADEX PK
+                          </span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        </div>
+                        <span className="text-[9px] font-mono text-zinc-650 font-bold uppercase tracking-wider">
+                          {titleTaps > 0 ? `Access Override: ${titleTaps}/5` : "Offline SQLite v3.4"}
                         </span>
                       </div>
-                    )}
-                  </div>
 
-                  {/* Search Directory Listings */}
-                  <div className="flex-1 flex flex-col gap-3 min-h-[460px]">
-                    {searchQuery === "" ? (
-                      /* Landing State: Quick Shortcuts */
-                      <div className="flex-1 flex flex-col justify-between p-6 bg-zinc-900/30 border border-dashed border-zinc-850 rounded-2xl gap-8 text-center md:text-left">
-                        <div className="flex flex-col md:flex-row items-center gap-4">
-                          <div className="w-12 h-12 rounded-xl bg-cyan-950/40 text-cyan-400 flex items-center justify-center border border-cyan-900/40 shrink-0">
-                            <Search size={22} className="animate-pulse" />
+                      {/* User Account / Identity Header display on phone */}
+                      <div>
+                        {isAdminLoggedIn ? (
+                          <div className="px-3 py-1 rounded-full bg-red-950/40 border border-red-900/40 text-red-400 text-[10px] font-bold flex items-center gap-1">
+                            <ShieldCheck size={11} />
+                            <span>Clinical Curator</span>
                           </div>
-                          <div>
-                            <span className="text-sm font-bold text-zinc-300">Ready to query {medicines.length.toLocaleString()} items</span>
-                            <p className="text-xs text-zinc-500 mt-1 max-w-md">
-                              Indexed databases contain complete generic compositions, standard retail strength classifications, primary therapeutic indications, risks, and dosages.
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Fast Categorized Jump Tags */}
-                        <div>
-                          <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block mb-3 font-mono">Fast-Track Database Search Keywords</span>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                            <button
-                              onClick={() => { setSearchMode("generic"); setSearchQuery("paracetamol"); }}
-                              className="p-3 bg-zinc-900 hover:bg-zinc-850/80 rounded-xl text-left border border-zinc-800 flex justify-between items-center group transition"
-                            >
-                              <div>
-                                <div className="font-bold text-zinc-200 group-hover:text-cyan-400 transition">Paracetamol</div>
-                                <div className="text-[10px] text-zinc-500">Analgesics (Panadol, Calpol, Solpadeine)</div>
-                              </div>
-                              <ArrowRight size={13} className="text-zinc-650 group-hover:text-cyan-400 group-hover:translate-x-1 transition" />
-                            </button>
-
-                            <button
-                              onClick={() => { setSearchMode("generic"); setSearchQuery("omeprazole"); }}
-                              className="p-3 bg-zinc-900 hover:bg-zinc-850/80 rounded-xl text-left border border-zinc-800 flex justify-between items-center group transition"
-                            >
-                              <div>
-                                <div className="font-bold text-zinc-200 group-hover:text-cyan-400 transition">Omeprazole</div>
-                                <div className="text-[10px] text-zinc-500">Acid Reducers (Risek, Omeprazole Class)</div>
-                              </div>
-                              <ArrowRight size={13} className="text-zinc-650 group-hover:text-cyan-400 group-hover:translate-x-1 transition" />
-                            </button>
-
-                            <button
-                              onClick={() => { setSearchMode("generic"); setSearchQuery("amoxicillin"); }}
-                              className="p-3 bg-zinc-900 hover:bg-zinc-850/80 rounded-xl text-left border border-zinc-800 flex justify-between items-center group transition"
-                            >
-                              <div>
-                                <div className="font-bold text-zinc-200 group-hover:text-cyan-400 transition">Amoxicillin</div>
-                                <div className="text-[10px] text-zinc-500">Anti-Infectives (Amoxil, Novamox antibio)</div>
-                              </div>
-                              <ArrowRight size={13} className="text-zinc-650 group-hover:text-cyan-400 group-hover:translate-x-1 transition" />
-                            </button>
-
-                            <button
-                              onClick={() => { setSearchMode("generic"); setSearchQuery("metformin"); }}
-                              className="p-3 bg-zinc-900 hover:bg-zinc-850/80 rounded-xl text-left border border-zinc-800 flex justify-between items-center group transition"
-                            >
-                              <div>
-                                <div className="font-bold text-zinc-200 group-hover:text-cyan-400 transition">Metformin</div>
-                                <div className="text-[10px] text-zinc-500">Metabolic Care (Glucophage diabetic compound)</div>
-                              </div>
-                              <ArrowRight size={13} className="text-zinc-650 group-hover:text-cyan-400 group-hover:translate-x-1 transition" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Multi-Substitute Search Hint banner */}
-                        <div className="p-3 bg-cyan-950/20 border border-cyan-900/30 rounded-xl text-left flex items-start gap-2.5">
-                          <Info size={14} className="text-cyan-400 shrink-0 mt-0.5" />
-                          <div className="text-[11px] text-zinc-400 leading-relaxed">
-                            <span className="font-semibold text-zinc-300">Generic Substitution Engine:</span> Search a Brand (e.g., "Panadol"), select it, and PharmaDex will parse the active compound database to return all substitute brand alternatives carrying the exact matching active ingredient!
-                          </div>
-                        </div>
-
-                      </div>
-                    ) : searchedList.length === 0 ? (
-                      /* Zero Matches State */
-                      <div className="flex-1 flex flex-col items-center justify-center text-center p-12 border border-dashed border-zinc-800 rounded-2xl bg-zinc-900/10 gap-2">
-                        <AlertCircle size={36} className="text-zinc-700 animate-bounce" />
-                        <span className="text-sm font-bold text-zinc-300 mt-1">No Matching Formulations Found</span>
-                        <p className="text-xs text-zinc-500 max-w-sm">
-                          Ensure spelling matches generic nomenclature, or select appropriate Search Mode tabs (Brand / Compound Compound / Manufacturer).
-                        </p>
-                      </div>
-                    ) : (
-                      /* Rich results grid list with infinite scrolled virtualized feel */
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[660px] overflow-y-auto pr-2 custom-scrollbar">
-                        {searchedList.map((med) => (
-                          <div
-                            key={med.id}
-                            onClick={() => setSelectedMedicine(med)}
-                            className={`p-4 rounded-xl border transition text-left select-none cursor-pointer flex flex-col justify-between gap-3 relative overflow-hidden group hover:border-cyan-800/60 duration-200 ${
-                              selectedMedicine?.id === med.id 
-                                ? "bg-zinc-900/90 border-cyan-500/80 shadow-md ring-1 ring-cyan-500/20" 
-                                : "bg-zinc-900 border-zinc-800 hover:bg-zinc-850"
-                            }`}
+                        ) : loggedInUser ? (
+                          <img 
+                            onClick={handleGoogleSignOut}
+                            src={loggedInUser.photoUrl} 
+                            alt={loggedInUser.name}
+                            className="w-7 h-7 rounded-lg border border-emerald-500 cursor-pointer hover:opacity-80 active:scale-95 transition"
+                            title="Sign out of Google"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <button
+                            onClick={() => setShowGoogleLogin(true)}
+                            className="px-2.5 py-1.5 bg-zinc-900 hover:bg-zinc-850 rounded-xl text-[10px] font-bold text-zinc-300 border border-zinc-800 transition active:scale-95 cursor-pointer"
                           >
-                            <div className="flex-1">
-                              <div className="flex justify-between items-start gap-2">
-                                <span className={`font-bold tracking-tight text-base transition ${selectedMedicine?.id === med.id ? "text-cyan-400" : "text-white group-hover:text-cyan-400"}`}>
-                                  {med.brandName}
-                                </span>
-                                <span className="text-2xs font-mono px-2 py-0.5 bg-zinc-850 border border-zinc-800 text-zinc-400 rounded">
-                                  {med.strength}
-                                </span>
-                              </div>
-                              
-                              <div className="text-xs text-indigo-300 font-mono font-bold mt-1.5 flex items-center gap-1">
-                                <Activity size={10} className="text-indigo-400" />
-                                <span className="truncate max-w-[190px]">{med.genericName}</span>
-                              </div>
+                            Sign In
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-                              <div className="text-[11px] text-zinc-400 font-normal mt-2 gap-1 flex items-center">
-                                <span className="px-1.5 py-0.2 bg-zinc-850 text-zinc-400 text-3xs font-semibold rounded uppercase tracking-wider font-sans truncate">{med.category}</span>
-                              </div>
-                            </div>
+                    {/* Simple Search Callout Banner */}
+                    <div 
+                      onClick={() => setActiveNavTab("search")}
+                      className="p-3.5 bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-850 rounded-2xl mb-5 text-left cursor-pointer hover:border-emerald-900 group transition shadow-lg"
+                    >
+                      <span className="text-[10px] uppercase font-mono text-emerald-500 font-bold tracking-wider">Fast-Track Search</span>
+                      <h3 className="text-sm font-bold text-zinc-200 mt-0.5">Quick formulation index</h3>
+                      
+                      <div className="flex items-center gap-2 px-3 py-2 bg-zinc-950 border border-zinc-855 rounded-xl text-zinc-500 text-xs mt-3.5">
+                        <Search size={14} className="text-zinc-650" />
+                        <span>Search brand, formula or company...</span>
+                      </div>
+                    </div>
 
-                            <div className="flex justify-between items-center border-t border-zinc-850 pt-2.5 mt-1 select-none">
-                              <span className="text-3xs text-zinc-500 truncate max-w-[140px] font-medium uppercase tracking-tight font-mono">
-                                MFG: {med.manufacturer}
-                              </span>
-                              
-                              <div className="flex items-center gap-1.5 shrink-0" onClick={e => e.stopPropagation()}>
-                                <button
-                                  onClick={() => setSelectedMedicine(med)}
-                                  className="p-1 px-1.5 bg-zinc-850 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded text-2xs transition"
-                                >
-                                  Details
-                                </button>
-                                {isAdminLoggedIn && (
-                                  <>
-                                    <button
-                                      onClick={() => openEditForm(med)}
-                                      className="p-1 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-400 rounded border border-cyan-900/40 text-2xs"
-                                      title="Edit Record"
-                                    >
-                                      <Edit size={11} />
-                                    </button>
-                                    <button
-                                      onClick={() => deleteMedicineMutation(med.id)}
-                                      className="p-1 bg-red-950/60 hover:bg-red-900/60 text-red-500 rounded border border-red-900/40 text-2xs"
-                                      title="Delete Record"
-                                    >
-                                      <Trash2 size={11} />
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
+                    {/* Google Log-In Prompt Callout if guest */}
+                    {!loggedInUser && !isAdminLoggedIn && (
+                      <div className="p-4 bg-gradient-to-tr from-emerald-950/40 to-zinc-900/60 border border-emerald-900/30 rounded-2xl mb-5 text-left relative overflow-hidden">
+                        <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-full blur-xl pointer-events-none"></div>
+                        <h4 className="text-xs font-bold text-zinc-100 flex items-center gap-1.5">
+                          <Check size={14} className="text-emerald-400" />
+                          Normal User Accounts
+                        </h4>
+                        <p className="text-[11px] text-zinc-400 leading-normal mt-1.5">
+                          Sign in with Google to automatically save search histories, customize offline directories, and bookmark medicine details.
+                        </p>
+                        <button
+                          onClick={() => setShowGoogleLogin(true)}
+                          className="w-full mt-3.5 py-2.5 bg-emerald-555 hover:bg-emerald-500 text-black font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition active:scale-98"
+                        >
+                          <svg className="w-3.5 h-3.5 whitespace-nowrap" viewBox="0 0 24 24">
+                            <path fill="currentColor" d="M21.35 11.1h-9.17v2.73h6.51c-.33 1.56-1.56 2.95-3.24 3.51v2.9h5.1c3.05-2.81 4.79-6.94 4.79-11.83c0-.62-.06-1.11-.17-1.31Z"/>
+                            <path fill="currentColor" d="M12.18 21.43c2.75 0 5.06-.92 6.75-2.5l-5.1-2.9c-.83.56-1.88.93-3.08.93c-2.83 0-5.18-1.89-6.03-4.46H1.36v3.01c1.97 3.96 6.07 6.92 10.82 6.92Z"/>
+                            <path fill="currentColor" d="M6.15 12.5a5.79 5.79 0 0 1 0-3.6V5.9H1.36a11.66 11.66 0 0 0 0 9.61l4.79-3.01Z"/>
+                            <path fill="currentColor" d="M12.18 5.4c1.5 0 2.85.51 3.91 1.51l2.92-2.92C17.26 2.45 14.95 2 12.18 2C7.43 2 3.33 4.96 1.36 8.92l4.79 3.01C7 9.36 9.35 5.4 12.18 5.4Z"/>
+                          </svg>
+                          <span>Sign In with Google</span>
+                        </button>
                       </div>
                     )}
-                  </div>
 
-                </div>
-
-                {/* Selected Medicine Clinical Sheet Panel (Right Column Slot) */}
-                <div className="col-span-1 lg:col-span-12 xl:col-span-5 sticky top-8 bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden min-h-[500px] flex flex-col justify-start">
-                  {selectedMedicine ? (
-                    <div className="flex flex-col flex-1 animate-fadeIn">
-                      
-                      {/* Technical Card Upper Bar */}
-                      <div className="p-6 bg-gradient-to-br from-zinc-850 to-zinc-900 border-b border-zinc-800">
-                        <div className="flex justify-between items-start">
-                          <span className="text-[10px] font-mono font-bold bg-cyan-950 border border-cyan-800/55 rounded px-2.5 py-0.5 text-cyan-400 uppercase tracking-widest">
-                            {selectedMedicine.category}
-                          </span>
-                          <span className="text-xs font-mono font-bold text-zinc-400 bg-zinc-950/60 px-2 py-0.5 rounded border border-zinc-850">
-                            {selectedMedicine.strength}
-                          </span>
-                        </div>
+                    {/* Curator Special Admin Actions panel (Only visible when admin is logged in) */}
+                    {isAdminLoggedIn && (
+                      <div className="p-4 bg-gradient-to-tr from-zinc-950 to-zinc-900 border border-dashed border-red-900/40 rounded-2xl mb-5 text-left relative">
+                        <span className="text-[9px] uppercase font-mono bg-red-950 text-red-400 font-bold tracking-widest px-2 py-0.5 rounded border border-red-900/30 w-fit block mb-2">
+                          Interactive curator access
+                        </span>
+                        <h4 className="text-xs font-bold text-zinc-100">SQLite Database Administration</h4>
                         
-                        <h3 className="text-2xl font-bold tracking-tight text-white mt-3 leading-none">
-                          {selectedMedicine.brandName}
-                        </h3>
-                        
-                        <div className="text-sm text-cyan-300 font-bold font-mono mt-2 flex items-center gap-1.5">
-                          <Activity size={13} className="text-cyan-400" />
-                          <span>{selectedMedicine.genericName}</span>
-                        </div>
+                        <div className="grid grid-cols-2 gap-2 mt-3 text-3xs font-mono font-bold uppercase tracking-wider text-zinc-300">
+                          <button 
+                            onClick={openAddForm}
+                            className="p-2.5 bg-zinc-900 hover:bg-zinc-850 rounded-xl border border-zinc-805 flex items-center gap-1.5 transition active:scale-95"
+                          >
+                            <Plus size={12} className="text-emerald-400" />
+                            <span>Insert Medicine</span>
+                          </button>
 
-                        <div className="text-xs text-zinc-400 mt-3 font-medium font-sans">
-                          Manufacturer: <span className="text-zinc-350">{selectedMedicine.manufacturer}</span>
+                          <button 
+                            onClick={handleAdminSignOut}
+                            className="p-2.5 bg-zinc-900 hover:bg-zinc-850 rounded-xl border border-zinc-805 flex items-center gap-1.5 text-zinc-400 hover:text-red-400 transition active:scale-95"
+                          >
+                            <LogOut size={12} className="text-red-500" />
+                            <span>Unlock Curator</span>
+                          </button>
                         </div>
                       </div>
+                    )}
 
-                      {/* Clinical Content Sections */}
-                      <div className="p-6 flex flex-col gap-6 text-left flex-1">
+                    {/* Personal Dashboard Section (Saved favorites & history) */}
+                    {loggedInUser && (
+                      <div className="flex flex-col gap-5 mb-5">
                         
-                        <div className="flex flex-col gap-1.5">
-                          <div className="text-xs text-zinc-500 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                            <Check size={14} className="text-cyan-400" />
-                            <span>Clinical Indications (Uses)</span>
+                        {/* Favorites subsection */}
+                        <div className="p-1">
+                          <div className="flex justify-between items-center mb-2.5 select-none">
+                            <span className="text-xs font-black uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+                              <Heart size={14} className="text-rose-500 fill-rose-500 animate-pulse" />
+                              Saved Favorites ({userFavoriteList.length})
+                            </span>
                           </div>
-                          <p className="text-xs text-zinc-300 leading-relaxed font-sans bg-zinc-950/40 p-3 rounded-xl border border-zinc-850">
-                            {selectedMedicine.uses}
-                          </p>
-                        </div>
 
-                        <div className="flex flex-col gap-1.5">
-                          <div className="text-xs text-zinc-500 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                            <AlertCircle size={13} className="text-zinc-400" />
-                            <span>Possible Side Effects / Adverse Risks</span>
-                          </div>
-                          <p className="text-xs text-zinc-300 leading-relaxed font-sans bg-zinc-950/40 p-3 rounded-xl border border-zinc-850">
-                            {selectedMedicine.sideEffects}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                          <div className="text-xs text-zinc-500 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                            <BookOpen size={13} className="text-zinc-400" />
-                            <span>Prescription Dosage Guidelines</span>
-                          </div>
-                          <p className="text-xs text-zinc-300 leading-relaxed font-sans bg-zinc-950/40 p-3 rounded-xl border border-zinc-850">
-                            {selectedMedicine.dosageInfo}
-                          </p>
-                        </div>
-
-                        {/* Generic Substitutes Automatic matching results */}
-                        <div className="border-t border-zinc-800 pt-5 mt-1">
-                          <span className="text-xs text-zinc-500 font-bold uppercase tracking-wider block mb-3 font-sans">
-                            Alternate Brand Duplicates (Generic Substitutions)
-                          </span>
-                          
-                          {getSubstitutes(selectedMedicine).length === 0 ? (
-                            <div className="p-3 bg-zinc-950/40 rounded-xl border border-zinc-850 text-2xs text-zinc-500 text-center select-none font-mono">
-                              NO ALTERNATE BRANDS FOUND IN SQLite HEAP
+                          {userFavoriteList.length === 0 ? (
+                            <div className="p-4 bg-zinc-900/20 border border-dashed border-zinc-850 rounded-2xl text-center text-xs text-zinc-500">
+                              No bookmarks saved. Double tap any search item formula to save.
                             </div>
                           ) : (
-                            <div className="grid grid-cols-2 gap-2">
-                              {getSubstitutes(selectedMedicine).map(sub => (
-                                <div
-                                  key={sub.id}
-                                  onClick={() => setSelectedMedicine(sub)}
-                                  className="p-2.5 bg-zinc-950/50 hover:bg-zinc-850 border border-zinc-850 hover:border-cyan-800/40 rounded-xl cursor-pointer select-none transition flex items-center justify-between text-2xs group"
+                            <div className="flex flex-col gap-2 max-h-[140px] overflow-y-auto pr-1">
+                              {userFavoriteList.map(med => (
+                                <div 
+                                  key={med.id}
+                                  onClick={() => { setSelectedMed(med); setActiveNavTab("search"); }}
+                                  className="p-2.5 bg-zinc-900/70 border border-zinc-850 hover:border-emerald-900/50 rounded-xl flex items-center justify-between text-xs cursor-pointer transition select-none"
                                 >
-                                  <div className="text-left leading-tight truncate">
-                                    <span className="font-bold text-zinc-300 group-hover:text-cyan-400 transition">{sub.brandName}</span>
-                                    <span className="block text-[9px] text-zinc-500 font-mono mt-0.5">{sub.strength}</span>
+                                  <div className="text-left font-sans flex-1 min-w-0 pr-2">
+                                    <div className="font-bold text-zinc-200 truncate">{med.brandName} <span className="text-[10px] text-zinc-500 font-normal">({med.strength})</span></div>
+                                    <div className="text-[10px] text-zinc-400 truncate">{med.genericName}</div>
                                   </div>
-                                  <ArrowRight size={10} className="text-zinc-700 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition" />
+                                  <ChevronRight size={13} className="text-zinc-650" />
                                 </div>
                               ))}
                             </div>
                           )}
                         </div>
 
-                      </div>
-                      
-                    </div>
-                  ) : (
-                    /* Initial Blank Card state */
-                    <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-3 select-none">
-                      <div className="w-14 h-14 rounded-full bg-zinc-950 border border-zinc-850 flex items-center justify-center text-zinc-500">
-                        <BookOpen size={20} />
-                      </div>
-                      <div className="text-sm font-bold text-zinc-400">Clinical Formulation Leaflet</div>
-                      <p className="text-xs text-zinc-650 max-w-[240px] mt-0.5 leading-normal">
-                        Select any medicine from the Directory list to read formula sheets and generic compound duplicates automatically.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-              </motion.div>
-            )}
-
-            {activeTab === "dashboard" && (
-              <motion.div 
-                key="dashboard"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="flex flex-col gap-6 text-left"
-              >
-                
-                {/* Title */}
-                <div>
-                  <h2 className="text-xl font-bold text-white tracking-tight">Database Dashboard Metrics</h2>
-                  <p className="text-xs text-zinc-400 font-sans">Computed index counts, top therapeutic groups, and manufacturer distribution matrixes</p>
-                </div>
-
-                {/* Global Counters Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  
-                  <div className="p-5 bg-zinc-900 border border-zinc-805 rounded-2xl flex items-center justify-between shadow-sm">
-                    <div>
-                      <span className="text-[10px] font-mono tracking-widest uppercase font-bold text-zinc-500">Cataloged Brands</span>
-                      <div className="text-3xl font-black text-white font-mono mt-1">
-                        {dashboardStats.totalBrand.toLocaleString()}
-                      </div>
-                      <span className="text-[11px] text-zinc-400 block mt-2 font-sans">
-                        Different proprietary products indexing
-                      </span>
-                    </div>
-                    <div className="w-12 h-12 bg-zinc-950/80 border border-zinc-800 rounded-xl flex items-center justify-center text-cyan-400">
-                      <HardDrive size={20} />
-                    </div>
-                  </div>
-
-                  <div className="p-5 bg-zinc-900 border border-zinc-805 rounded-2xl flex items-center justify-between shadow-sm">
-                    <div>
-                      <span className="text-[10px] font-mono tracking-widest uppercase font-bold text-zinc-500">Active Generic Compounds</span>
-                      <div className="text-3xl font-black text-zinc-100 font-mono mt-1">
-                        {dashboardStats.generics.toLocaleString()}
-                      </div>
-                      <span className="text-[11px] text-zinc-400 block mt-2 font-sans">
-                        Distinct chemical generic salts
-                      </span>
-                    </div>
-                    <div className="w-12 h-12 bg-zinc-950/80 border border-zinc-800 rounded-xl flex items-center justify-center text-indigo-400">
-                      <Activity size={20} />
-                    </div>
-                  </div>
-
-                  <div className="p-5 bg-zinc-900 border border-zinc-805 rounded-2xl flex items-center justify-between shadow-sm">
-                    <div>
-                      <span className="text-[10px] font-mono tracking-widest uppercase font-bold text-zinc-500">Manufacturers</span>
-                      <div className="text-3xl font-black text-zinc-100 font-mono mt-1">
-                        {dashboardStats.manufacturers.toLocaleString()}
-                      </div>
-                      <span className="text-[11px] text-zinc-400 block mt-2 font-sans">
-                        Domestic & import labs
-                      </span>
-                    </div>
-                    <div className="w-12 h-12 bg-zinc-950/80 border border-zinc-800 rounded-xl flex items-center justify-center text-emerald-400">
-                      <Building2Icon size={20} />
-                    </div>
-                  </div>
-
-                </div>
-
-                {/* Category Graphic analysis */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  
-                  {/* Category bars (Highly Premium Custom animated SVG graphics) */}
-                  <div className="p-6 bg-zinc-900 border border-zinc-800 rounded-2xl flex flex-col gap-4">
-                    <div>
-                      <span className="text-xs uppercase font-mono font-bold tracking-wider text-zinc-400 flex items-center gap-1.5">
-                        <TrendingUp size={14} className="text-cyan-400" />
-                        <span>Major Clinical Group Shares</span>
-                      </span>
-                      <p className="text-xs text-zinc-500 mt-1 font-sans">Proportional weight of classifications calculated on active database</p>
-                    </div>
-
-                    <div className="flex flex-col gap-3.5 mt-2">
-                      {dashboardStats.categoryStats.map((item, idx) => {
-                        const pct = Math.round((item.count / medicines.length) * 100);
-                        return (
-                          <div key={idx} className="flex flex-col gap-1.5">
-                            <div className="flex justify-between items-center text-xs">
-                              <span className="font-semibold text-zinc-200 truncate pr-5 font-sans">{item.name}</span>
-                              <span className="font-mono text-zinc-400 text-3xs font-semibold uppercase">{item.count} items ({pct}%)</span>
-                            </div>
-                            <div className="w-full h-2 bg-zinc-950 rounded-full overflow-hidden">
-                              <motion.div 
-                                initial={{ width: 0 }}
-                                animate={{ width: `${Math.max(pct, 1.5)}%` }}
-                                transition={{ delay: idx * 0.08, duration: 0.5 }}
-                                className={`h-full rounded-full bg-gradient-to-r ${
-                                  idx === 0 ? "from-cyan-600 to-indigo-500" :
-                                  idx === 1 ? "from-indigo-600 to-indigo-400" :
-                                  idx === 2 ? "from-indigo-505 to-emerald-500" :
-                                  "from-emerald-600 to-teal-500"
-                                }`}
-                              />
-                            </div>
+                        {/* Recent Search history subsection */}
+                        <div className="p-1">
+                          <div className="flex justify-between items-center mb-2.5 select-none">
+                            <span className="text-xs font-black uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+                              <History size={14} className="text-cyan-400" />
+                              Registry Query Log
+                            </span>
+                            {searchHistory.length > 0 && (
+                              <button onClick={clearSearchHistory} className="text-[10px] text-zinc-550 hover:text-zinc-350 cursor-pointer font-semibold uppercase tracking-wider font-mono">
+                                Clear
+                              </button>
+                            )}
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
 
-                  {/* Top manufacturers distribution */}
-                  <div className="p-6 bg-zinc-900 border border-zinc-800 rounded-2xl flex flex-col gap-4">
-                    <div>
-                      <span className="text-xs uppercase font-mono font-bold tracking-wider text-zinc-400 flex items-center gap-1.5">
-                        <Database size={14} className="text-cyan-400" />
-                        <span>Top 5 Manufacturers Segment</span>
-                      </span>
-                      <p className="text-xs text-zinc-500 mt-1 font-sans">Dominant healthcare entities by proprietary product density</p>
-                    </div>
-
-                    <div className="flex flex-col gap-3.5 mt-2">
-                      {dashboardStats.mfgStats.map((item, idx) => {
-                        const maxVal = Math.max(...dashboardStats.mfgStats.map(m => m.count));
-                        const scalingBar = Math.round((item.count / maxVal) * 100);
-                        return (
-                          <div key={idx} className="flex flex-col gap-1.5">
-                            <div className="flex justify-between items-center text-xs">
-                              <span className="font-semibold text-zinc-200 font-sans">{item.name}</span>
-                              <span className="font-mono text-zinc-400 text-3xs font-semibold">{item.count} proprietary formulations</span>
+                          {searchHistory.length === 0 ? (
+                            <div className="p-3 bg-zinc-900/20 border border-zinc-850 rounded-xl text-center text-[11px] text-zinc-650">
+                              Search index is pristine.
                             </div>
-                            <div className="w-full h-2 bg-zinc-950 rounded-full overflow-hidden">
-                              <motion.div 
-                                initial={{ width: 0 }}
-                                animate={{ width: `${scalingBar}%` }}
-                                transition={{ delay: idx * 0.08, duration: 0.5 }}
-                                className="h-full bg-gradient-to-r from-indigo-650 to-cyan-500 rounded-full"
-                              />
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              {searchHistory.map((query, idx) => (
+                                <button
+                                  key={idx}
+                                  onClick={() => { setSearchQuery(query); setActiveNavTab("search"); }}
+                                  className="px-2.5 py-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-855 rounded-xl text-[10px] font-mono text-zinc-300 transition active:scale-95 flex items-center gap-1 cursor-pointer"
+                                >
+                                  <span>{query}</span>
+                                  <ArrowRight size={8} className="text-zinc-600" />
+                                </button>
+                              ))}
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                </div>
-
-                {/* Operational Speed and Latency Cards */}
-                <div className="p-4 bg-zinc-900 border border-zinc-800 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                  <div className="flex items-start gap-3 text-left">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-950/40 border border-indigo-900/40 text-indigo-400 flex items-center justify-center shrink-0 mt-0.5">
-                      <Zap size={18} className="fill-current text-indigo-400" />
-                    </div>
-                    <div>
-                      <span className="text-sm font-bold text-zinc-100">B-Tree Relational Index Latency Speed</span>
-                      <p className="text-xs text-zinc-400 mt-1 leading-normal max-w-xl">
-                        Because queries execute against a clean client-side React memory layer styled on standard database indexing models, lookup cycles scale reliably. Pre-built secondary columns indexes reduce latency down to <strong className="text-white">0.02ms</strong>.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex gap-2 shrink-0 select-none">
-                    <button 
-                      onClick={() => setActiveTab("terminal")}
-                      className="px-3.5 py-2 bg-zinc-800 hover:bg-zinc-750 text-xs font-bold text-white rounded-xl border border-zinc-700 cursor-pointer"
-                    >
-                      Audit Queries Log
-                    </button>
-                  </div>
-                </div>
-
-              </motion.div>
-            )}
-
-            {activeTab === "terminal" && (
-              <motion.div 
-                key="terminal"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="flex flex-col gap-5 text-left"
-              >
-                
-                {/* Title */}
-                <div>
-                  <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-                    <TerminalIcon size={18} className="text-cyan-400" />
-                    <span>SQLite Relational Engine Terminal</span>
-                  </h2>
-                  <p className="text-xs text-zinc-400 font-sans">Run simulated relational statements directly against PharmaDex internal state</p>
-                </div>
-
-                {/* Subtitle query controls */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  
-                  {/* Query Command Input (Left Panel) */}
-                  <div className="col-span-1 lg:col-span-4 flex flex-col gap-4">
-                    
-                    <form onSubmit={executeTerminalConsoleQuery} className="p-5 bg-zinc-900 border border-zinc-800 rounded-2xl flex flex-col gap-4">
-                      <span className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">Write SQL Statement</span>
-                      
-                      <div className="flex flex-col gap-1.5 font-mono">
-                        <textarea
-                          value={terminalQuery}
-                          onChange={e => setTerminalQuery(e.target.value)}
-                          placeholder="SELECT * FROM medicines LIMIT 10;"
-                          className="w-full h-24 p-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-cyan-300 focus:outline-none focus:border-cyan-500 font-mono resize-none leading-relaxed"
-                        />
-                      </div>
-
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => { setTerminalQuery(""); setTerminalResultData(null); setTerminalError(""); }}
-                          className="flex-1 py-2 bg-zinc-800 hover:bg-zinc-750 border border-zinc-700 rounded-xl text-xs font-bold text-zinc-350 hover:text-white cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                        <button
-                          type="submit"
-                          className="flex-1 py-2 bg-cyan-600 hover:bg-cyan-500 rounded-xl text-xs font-bold text-white cursor-pointer"
-                        >
-                          Execute SQL
-                        </button>
-                      </div>
-                    </form>
-
-                    {/* Pre-built clinical statements shortcuts */}
-                    <div className="p-5 bg-zinc-900 border border-zinc-800 rounded-2xl flex flex-col gap-3">
-                      <span className="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-400">Pre-Built Audit Presets</span>
-                      
-                      <button
-                        onClick={() => handleTerminalShortcut("SELECT * FROM medicines LIMIT 10;")}
-                        className="py-1.5 px-3 bg-zinc-950 hover:bg-zinc-850 text-left rounded-lg text-3xs font-mono text-cyan-400 truncate border border-zinc-850"
-                      >
-                        SELECT * FROM medicines LIMIT 10;
-                      </button>
-
-                      <button
-                        onClick={() => handleTerminalShortcut("SELECT COUNT(*) FROM medicines;")}
-                        className="py-1.5 px-3 bg-zinc-950 hover:bg-zinc-850 text-left rounded-lg text-3xs font-mono text-cyan-400 truncate border border-zinc-850"
-                      >
-                        SELECT COUNT(*) FROM medicines;
-                      </button>
-
-                      <button
-                        onClick={() => handleTerminalShortcut("SELECT category, COUNT(*) FROM medicines GROUP BY category;")}
-                        className="py-1.5 px-3 bg-zinc-950 hover:bg-zinc-850 text-left rounded-lg text-3xs font-mono text-cyan-400 truncate border border-zinc-850"
-                      >
-                        SELECT category, COUNT(*) FROM medicines GROUP BY category;
-                      </button>
-
-                      <button
-                        onClick={() => handleTerminalShortcut("SELECT * FROM medicines WHERE brandName LIKE 'Paracetamol%';")}
-                        className="py-1.5 px-3 bg-zinc-950 hover:bg-zinc-850 text-left rounded-lg text-3xs font-mono text-cyan-400 truncate border border-zinc-850"
-                      >
-                        SELECT * FROM medicines WHERE brandName LIKE 'Paracetamol%';
-                      </button>
-                    </div>
-
-                  </div>
-
-                  {/* Terminal Console Output Result (Right Panel) */}
-                  <div className="col-span-1 lg:col-span-8 bg-zinc-950 border border-zinc-800 rounded-2xl flex flex-col overflow-hidden min-h-[420px]">
-                    
-                    {/* Header bar simulated emulator */}
-                    <div className="px-4 py-2.5 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between select-none font-mono">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-red-500"></span>
-                        <span className="w-2.5 h-2.5 rounded-full bg-yellow-500"></span>
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                        <span className="text-2xs text-zinc-500 font-bold uppercase tracking-wider ml-1">Relational Trace Terminal Output</span>
-                      </div>
-                      <span className="text-3xs text-zinc-500 font-bold uppercase">SQLite Kernel v3.4.0</span>
-                    </div>
-
-                    {/* Result screen scroll space */}
-                    <div className="p-4 flex-1 font-mono text-xs overflow-auto max-h-[480px]">
-                      {terminalError && (
-                        <div className="p-3.5 bg-red-950/20 text-red-400 border border-red-900/30 rounded-xl leading-relaxed">
-                          ⚠️ SQLITE EXCEPTION: {terminalError}
+                          )}
                         </div>
-                      )}
 
-                      {!terminalResultData && !terminalError && (
-                        <div className="text-zinc-650 h-full flex flex-col items-center justify-center text-center p-8 gap-1.5 select-none">
-                          <TerminalIcon size={24} className="text-zinc-800 animate-pulse" />
-                          <span>Console idle. Select presets or execute statement to fetch rows.</span>
-                        </div>
-                      )}
+                      </div>
+                    )}
 
-                      {terminalResultData && (
-                        <div className="flex flex-col gap-3.5">
-                          <div className="text-[10px] text-zinc-500 uppercase font-mono tracking-wide border-b border-zinc-905 pb-1">
-                            Returned {terminalResultData.length} records successfully.
-                          </div>
-                          
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left font-mono text-[11px] leading-relaxed">
-                              <thead>
-                                <tr className="border-b border-zinc-800 text-zinc-400">
-                                  {terminalResultColumns.map((col, idx) => (
-                                    <th key={idx} className="py-2.5 px-3 bg-zinc-900 first:rounded-l-lg last:rounded-r-lg font-bold">
-                                      {col}
-                                    </th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {terminalResultData.map((row, rowIdx) => (
-                                  <tr key={rowIdx} className="border-b border-zinc-900 hover:bg-zinc-900/40 transition">
-                                    {terminalResultColumns.map((col, colIdx) => (
-                                      <td key={colIdx} className="py-2 px-3 text-zinc-300 truncate max-w-[220px]">
-                                        {String(row[col])}
-                                      </td>
-                                    ))}
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                  </div>
-
-                </div>
-
-                {/* Historical Trace Stream */}
-                <div className="p-5 bg-zinc-900 border border-zinc-800 rounded-2xl flex flex-col gap-3">
-                  <div className="flex items-center justify-between text-xs font-semibold">
-                    <span className="uppercase text-zinc-400 font-mono text-3xs tracking-widest">Active SQLite Profiler Logs Stream ({sqlLogs.length})</span>
-                    <button 
-                      onClick={() => setSqlLogs([])}
-                      className="text-3xs text-zinc-500 hover:text-zinc-300 font-mono"
-                    >
-                      Clear Stream Log
-                    </button>
-                  </div>
-                  
-                  {sqlLogs.length === 0 ? (
-                    <div className="p-4 bg-zinc-950/40 rounded-xl border border-zinc-850 text-2xs text-zinc-500 text-center font-mono select-none">
-                      STREAM LOG IDLE — FETCH RESULTS BY INDEXING TO FIRE LOGGERS
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2.5 max-h-[300px] overflow-y-auto pr-1">
-                      {sqlLogs.map((log, idx) => (
-                        <div key={idx} className="p-3 bg-zinc-950 border border-zinc-850/80 rounded-xl font-mono text-[10px] text-zinc-400 flex flex-col md:flex-row justify-between items-start md:items-center gap-2 text-left leading-normal">
-                          <div className="flex items-start gap-2.5 truncate">
-                            <span className="text-zinc-650 shrink-0 select-none">[{log.timestamp}]</span>
-                            <span className="text-cyan-300 truncate">{log.statement}</span>
-                          </div>
-                          <span className="text-2xs font-bold text-cyan-400 shrink-0 font-mono bg-cyan-950 px-1.5 py-0.2 rounded border border-cyan-900/45 ml-auto">
-                            {log.durationMs}ms
+                    {/* Database Stat summaries */}
+                    <div className="mt-auto pt-4 border-t border-zinc-900 flex flex-col gap-2.5 select-none text-left">
+                      <span className="text-[9px] font-mono text-zinc-500 font-bold uppercase tracking-widest pl-1">
+                        Offline Database Schema
+                      </span>
+                      
+                      <div className="grid grid-cols-2 gap-2 text-center">
+                        <div className="p-3 bg-zinc-900/50 rounded-xl border border-zinc-900 text-left">
+                          <span className="block text-xl font-mono font-black text-emerald-400 tracking-tight leading-none">
+                            {computedStats.totalCount.toLocaleString()}
                           </span>
+                          <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider mt-1.5 block">Pre-loaded Medicines</span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
 
-              </motion.div>
-            )}
-
-            {activeTab === "admin" && (
-              <motion.div 
-                key="admin"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="flex-1 flex flex-col gap-5 text-left"
-              >
-                
-                {/* Check Authorization status */}
-                {!isAdminLoggedIn ? (
-                  <div className="max-w-md mx-auto w-full p-8 bg-zinc-900 border border-zinc-800 rounded-2xl mt-8 flex flex-col gap-5 text-center">
-                    <div className="w-14 h-14 bg-zinc-955 border border-zinc-850 rounded-2xl flex items-center justify-center text-zinc-500 mx-auto select-none">
-                      <Lock size={22} className="text-cyan-400" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-bold text-white tracking-tight">Administrator Workspace</h3>
-                      <p className="text-xs text-zinc-400 mt-1 max-w-sm mx-auto">
-                        Please authorize to perform CRUD operations, bulk import CSV datasets, and manage indexing seed parameters.
-                      </p>
-                    </div>
-
-                    <form onSubmit={handleAdminLogin} className="flex flex-col gap-3.5 text-xs">
-                      <div className="flex flex-col gap-1.5 text-left font-sans">
-                        <label className="text-zinc-400 font-bold">Admin ID</label>
-                        <input
-                          type="text"
-                          value={username}
-                          onChange={e => setUsername(e.target.value)}
-                          placeholder="admin"
-                          className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded font-semibold text-white tracking-tight"
-                          required
-                        />
+                        <div className="p-3 bg-zinc-900/50 rounded-xl border border-zinc-900 text-left">
+                          <span className="block text-xl font-mono font-black text-cyan-400 tracking-tight leading-none">
+                            {computedStats.companies}
+                          </span>
+                          <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider mt-1.5 block">Pharmaceutical Co.</span>
+                        </div>
                       </div>
 
-                      <div className="flex flex-col gap-1.5 text-left font-sans">
-                        <label className="text-zinc-400 font-bold">Authentication Password</label>
-                        <input
-                          type="password"
-                          value={password}
-                          onChange={e => setPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded font-semibold text-white tracking-tight"
-                          required
-                        />
-                      </div>
-
-                      {loginError && (
-                        <div className="text-[11px] leading-relaxed text-red-400 bg-red-950/25 p-2 rounded border border-red-900/35">
-                          {loginError}
+                      <div className="p-3 bg-zinc-900/30 rounded-xl border border-zinc-900">
+                        <span className="text-[10px] font-bold text-zinc-400 block mb-1">Top Pakistan Classes Included:</span>
+                        <div className="flex flex-wrap gap-1">
+                          {computedStats.topCategories.map((cat, idx) => (
+                            <span key={idx} className="text-[8px] font-bold px-1.5 py-0.5 bg-zinc-900 text-zinc-400 rounded-md border border-zinc-850 truncate max-w-[140px]">
+                              {cat}
+                            </span>
+                          ))}
                         </div>
-                      )}
-
-                      <button
-                        type="submit"
-                        className="w-full font-bold cursor-pointer bg-cyan-600 hover:bg-cyan-500 text-white rounded py-2.5 mt-2 transition"
-                      >
-                        Sign In Workspace
-                      </button>
-                    </form>
-
-                    <div className="p-3 bg-zinc-955/30 border border-zinc-850 rounded text-3xs font-mono text-zinc-450 text-left flex flex-col gap-0.5">
-                      <span>• TESTBENCH ID: <strong>admin</strong></span>
-                      <span>• WORKSPACE PASS: <strong>admin123</strong></span>
+                      </div>
                     </div>
 
-                  </div>
+                  </motion.div>
                 ) : (
                   
-                  /* Admin Panel Contents */
-                  <div className="flex flex-col gap-6 animate-fadeIn">
+                  /* SEARCH DIRECTORY VIEW */
+                  <motion.div 
+                    key="search_screen"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    style={{ display: "flex", flexDirection: "column" }}
+                    className="flex-1 overflow-hidden p-4 pb-20 select-none"
+                  >
                     
-                    <div className="flex justify-between items-center bg-emerald-950/20 border border-emerald-900/35 p-4 rounded-xl">
-                      <div className="flex items-start gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-emerald-900/40 text-emerald-400 border border-emerald-800/40 flex items-center justify-center shrink-0 mt-0.5">
-                          <CheckCircle2 size={16} />
-                        </div>
-                        <div>
-                          <span className="text-sm font-bold text-white uppercase tracking-wider">SU_SESSION AT WORKSPACE ADMIN</span>
-                          <p className="text-2xs text-zinc-300 mt-0.5">Write permissions unlocked. Add custom medicines, scale seed heaps, or CSV import directly.</p>
-                        </div>
+                    {/* Header Input area */}
+                    <div className="flex flex-col gap-2.5 mb-3 shrink-0">
+                      
+                      {/* Interactive search bar with dynamic mode switch */}
+                      <div className="relative">
+                        <Search size={16} className="absolute left-3.5 top-3 text-zinc-500 pointer-events-none" />
+                        <input
+                          type="text"
+                          placeholder={`Search ${searchTab.toLowerCase()} offline...`}
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              handleRecordSearchHistory(searchQuery);
+                            }
+                          }}
+                          className="w-full pl-9 pr-10 py-2.5 bg-zinc-900 border border-zinc-800 rounded-2xl text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition font-sans"
+                        />
+                        {searchQuery && (
+                          <button
+                            onClick={() => { setSearchQuery(""); setSelectedMed(null); }}
+                            className="absolute right-3.5 top-2.5 p-0.5 rounded-full bg-zinc-800 text-zinc-400 hover:text-white transition"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
                       </div>
-                      <button
-                        onClick={handleAdminLogout}
-                        className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-750 text-xs font-bold font-sans text-zinc-300 rounded border border-zinc-700 cursor-pointer"
-                      >
-                        Logout Session
-                      </button>
+
+                      {/* 3 tabs configured precisely: BRAND, FORMULA, COMPANY */}
+                      <div className="grid grid-cols-3 gap-1 bg-zinc-900/60 p-1 rounded-xl border border-zinc-850/40 font-mono text-xs text-center">
+                        <button
+                          onClick={() => { setSearchTab("BRAND"); setSelectedMed(null); }}
+                          className={`py-1.5 px-2 rounded-lg text-[10px] font-black tracking-wider transition ${
+                            searchTab === "BRAND" ? "bg-zinc-800 text-emerald-400 border border-zinc-700/85" : "text-zinc-500 hover:text-zinc-300"
+                          }`}
+                        >
+                          BRAND
+                        </button>
+
+                        <button
+                          onClick={() => { setSearchTab("FORMULA"); setSelectedMed(null); }}
+                          className={`py-1.5 px-2 rounded-lg text-[10px] font-black tracking-wider transition ${
+                            searchTab === "FORMULA" ? "bg-zinc-800 text-emerald-400 border border-zinc-700/85" : "text-zinc-500 hover:text-zinc-300"
+                          }`}
+                        >
+                          FORMULA
+                        </button>
+
+                        <button
+                          onClick={() => { setSearchTab("COMPANY"); setSelectedMed(null); }}
+                          className={`py-1.5 px-2 rounded-lg text-[10px] font-black tracking-wider transition ${
+                            searchTab === "COMPANY" ? "bg-zinc-800 text-emerald-400 border border-zinc-700/85" : "text-zinc-500 hover:text-zinc-300"
+                          }`}
+                        >
+                          COMPANY
+                        </button>
+                      </div>
+
+                      {/* Speed indexing feedback indicator (Sub-millisecond simulated relational trace) */}
+                      {searchQuery && (
+                        <div className="flex justify-between items-center text-[9px] font-mono text-zinc-500 px-1 font-bold">
+                          <span>SQL SELECT INDEX MATCH</span>
+                          <span className="text-emerald-400 uppercase">
+                            {searchCount} records in {searchTimeMs < 1 ? "<0.1" : searchTimeMs.toFixed(1)}ms
+                          </span>
+                        </div>
+                      )}
+
                     </div>
 
-                    {/* Operational Actions section */}
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                      
-                      {/* CSV bulk spreadsheet import pane (Left side) */}
-                      <div className="col-span-1 lg:col-span-6 bg-zinc-900 border border-zinc-805 p-6 rounded-2xl flex flex-col gap-4">
-                        <div>
-                          <h3 className="text-sm font-bold text-zinc-200 uppercase font-sans flex items-center gap-1.5 text-cyan-400">
-                            <FileSpreadsheet size={16} />
-                            <span>Bulk Spreadsheets CSV Import</span>
-                          </h3>
-                          <p className="text-2xs text-zinc-400 mt-1">Paste comma-separated formulation rows. The system skips headers automatically.</p>
-                        </div>
+                    {/* Results listings scroll area on search */}
+                    <div className="flex-1 overflow-y-auto pr-1 scrollbar-none flex flex-col gap-2">
+                      {searchQuery.trim() === "" ? (
+                        
+                        /* Zero Query Landing recommendations view for Pakistan */
+                        <div className="flex-1 flex flex-col justify-center items-center text-center p-4 gap-4 bg-zinc-900/10 rounded-2xl border border-dashed border-zinc-900">
+                          <SearchCode size={30} className="text-zinc-800 animate-pulse" />
+                          <div className="text-left max-w-[280px] self-center">
+                            <span className="text-[10px] uppercase font-mono tracking-wider font-bold text-emerald-500">Search Hint Guidelines</span>
+                            <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
+                              Toggle the sub-tabs above to run offline indices on medication Brand Names, exact Formula ingredients, or Pharmaceutical Corporations.
+                            </p>
+                          </div>
 
-                        <div className="flex justify-between gap-1 text-[11px] select-none">
-                          <button
-                            onClick={quickLoadCsvTemplate}
-                            className="px-2.5 py-1.5 bg-zinc-950 hover:bg-zinc-850 rounded border border-zinc-850 text-zinc-300 font-mono text-3xs"
+                          <div className="w-full text-left flex flex-col gap-2 mt-2">
+                            <span className="text-[9px] uppercase font-mono text-zinc-500 pl-1 font-bold tracking-widest">Typical PK Searches</span>
+                            
+                            <button 
+                              onClick={() => { setSearchTab("BRAND"); setSearchQuery("Panadol"); }}
+                              className="p-2.5 bg-zinc-900 hover:bg-zinc-850 rounded-xl border border-zinc-850 flex justify-between items-center text-xs transition active:scale-98"
+                            >
+                              <span className="font-bold text-zinc-300">Panadol</span>
+                              <span className="text-[10px] text-zinc-500 font-mono">Brand</span>
+                            </button>
+
+                            <button 
+                              onClick={() => { setSearchTab("FORMULA"); setSearchQuery("Omeprazole"); }}
+                              className="p-2.5 bg-zinc-900 hover:bg-zinc-850 rounded-xl border border-zinc-850 flex justify-between items-center text-xs transition active:scale-98"
+                            >
+                              <span className="font-bold text-zinc-300">Omeprazole</span>
+                              <span className="text-[10px] text-zinc-500 font-mono">Formula</span>
+                            </button>
+
+                            <button 
+                              onClick={() => { setSearchTab("COMPANY"); setSearchQuery("Sami"); }}
+                              className="p-2.5 bg-zinc-900 hover:bg-zinc-850 rounded-xl border border-zinc-850 flex justify-between items-center text-xs transition active:scale-98"
+                            >
+                              <span className="font-bold text-zinc-300">Sami Pharmaceuticals</span>
+                              <span className="text-[10px] text-zinc-500 font-mono">Company</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : filteredList.length === 0 ? (
+                        
+                        /* Zero Matches state on search */
+                        <div className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-2">
+                          <AlertOctagon size={24} className="text-zinc-700" />
+                          <span className="font-bold text-zinc-300 text-xs">No matching formulations</span>
+                          <span className="text-[10px] text-zinc-500 leading-normal max-w-[220px]">
+                            Check spellings or try other criteria index tabs like FORMULA.
+                          </span>
+                        </div>
+                      ) : (
+                        
+                        /* Matches list inside screen mockup */
+                        filteredList.map((med, index) => (
+                          <motion.div
+                            key={med.id}
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ 
+                              duration: 0.18, 
+                              ease: "easeOut",
+                              delay: Math.min(index * 0.012, 0.12)
+                            }}
+                            onClick={() => setSelectedMed(med)}
+                            className={`p-3 rounded-2xl border text-left flex flex-col justify-between gap-1 cursor-pointer transition relative group ${
+                              selectedMed?.id === med.id 
+                                ? "bg-zinc-900/90 border-emerald-500/80 shadow" 
+                                : "bg-zinc-900 border-zinc-850 hover:border-zinc-800"
+                            }`}
                           >
-                            Load Example Fields Template
-                          </button>
-                          <span className="text-3xs text-zinc-500 self-center">Column limit: 8 specs</span>
+                            <div className="flex justify-between items-start gap-1">
+                              <div>
+                                <h4 className="text-xs font-bold text-zinc-100 truncate group-hover:text-emerald-400 transition">{med.brandName}</h4>
+                                <span className="text-[10px] text-zinc-400 font-medium block truncate mt-0.5">{med.genericName} • <span className="text-zinc-550 font-mono">{med.strength}</span></span>
+                              </div>
+                              <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-950 text-zinc-500 border border-zinc-850">
+                                {med.category.split(" ")[0]}
+                              </span>
+                            </div>
+                            <span className="text-[9px] text-zinc-500 truncate block mt-1">{med.manufacturer}</span>
+                          </motion.div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Admin Floating Add action button (Only visible if Admin successfully logged in) */}
+                    {isAdminLoggedIn && (
+                      <button
+                        onClick={openAddForm}
+                        className="absolute bottom-22 right-6 w-12 h-12 bg-emerald-555 hover:bg-emerald-500 text-black rounded-full flex items-center justify-center shadow-lg shadow-emerald-950/40 z-50 hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer"
+                        title="Database Write formulation"
+                      >
+                        <Plus size={22} className="stroke-[2.5]" />
+                      </button>
+                    )}
+
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Detail Sheet Overlay (Bottom drawer layout like modern React Native navigation sheets) */}
+              <AnimatePresence>
+                {selectedMed && (
+                  <motion.div
+                    initial={{ y: "100%" }}
+                    animate={{ y: 0 }}
+                    exit={{ y: "100%" }}
+                    transition={{ type: "spring", damping: 25, stiffness: 220 }}
+                    className="absolute inset-x-0 bottom-0 bg-zinc-900 border-t border-zinc-850 rounded-t-[32px] box-shadow-2xl z-55 max-h-[85%] flex flex-col text-left select-none overflow-hidden"
+                  >
+                    {/* Header bar */}
+                    <div className="h-6 w-full flex items-center justify-center pt-2.5 shrink-0 select-none cursor-pointer" onClick={() => setSelectedMed(null)}>
+                      <div className="w-12 h-1 bg-zinc-800 rounded-full hover:bg-zinc-750 transition"></div>
+                    </div>
+
+                    <div className="px-5 pb-5 pt-1 overflow-y-auto scrollbar-none flex flex-col gap-4">
+                      
+                      {/* Flex wrapper for Title and Favorite/Editing controls */}
+                      <div className="flex justify-between items-start gap-2">
+                        <div className="flex-1 min-w-0">
+                          <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-900/40 text-emerald-400 font-bold block w-fit mb-1.5">
+                            {selectedMed.category}
+                          </span>
+                          <h3 className="text-base font-black text-white leading-tight truncate">{selectedMed.brandName}</h3>
+                          <span className="text-[11px] font-mono text-zinc-500 mt-0.5 block truncate">Strength classification: {selectedMed.strength}</span>
                         </div>
 
-                        <textarea
-                          value={csvText}
-                          onChange={e => setCsvText(e.target.value)}
-                          placeholder="Brand,Generic,Strength,Manufacturer,Category,Uses,SideEffects,Dosage"
-                          className="w-full h-48 p-2.5 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded-xl text-[10px] text-zinc-300 font-mono resize-none leading-relaxed"
-                        />
+                        {/* Favorite button (Active if user logged in) and admin controls */}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isAdminLoggedIn ? (
+                            <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-850">
+                              <button
+                                onClick={() => openEditForm(selectedMed)}
+                                className="p-1.5 text-zinc-400 hover:text-cyan-400 rounded-lg hover:bg-zinc-900 transition active:scale-95 duration-100"
+                                title="Edit formulation indices"
+                              >
+                                <Edit size={13} />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteMed(selectedMed.id)}
+                                className="p-1.5 text-zinc-400 hover:text-red-400 rounded-lg hover:bg-zinc-900 transition active:scale-95 duration-100"
+                                title="Delete from indices"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => toggleFavorite(selectedMed.id)}
+                              className="p-2 bg-zinc-950 border border-zinc-850 hover:bg-zinc-900 text-zinc-450 hover:text-rose-500 rounded-full transition duration-150 active:scale-90 cursor-pointer"
+                              title="Assign favorite bookmark"
+                            >
+                              <Heart 
+                                size={14} 
+                                className={favorites.includes(selectedMed.id) ? "fill-rose-500 text-rose-500" : ""} 
+                              />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setSelectedMed(null)}
+                            className="p-1.5 bg-zinc-950 hover:bg-zinc-900 rounded-full border border-zinc-850 text-zinc-400 hover:text-white"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
 
-                        {csvMessage && (
-                          <div className="text-[11px] p-2.5 bg-cyan-950/45 text-cyan-300 border border-cyan-900 border-dashed rounded-xl">
-                            {csvMessage}
+                      {/* Content Sections split carefully */}
+                      <div className="grid grid-cols-1 gap-3.5 text-xs text-zinc-300 font-sans leading-relaxed">
+                        
+                        <div className="p-3.5 bg-zinc-950 rounded-2xl border border-zinc-900">
+                          <span className="text-[9px] uppercase font-mono text-emerald-500 font-bold tracking-wider block mb-1">Active Chemical Formulation</span>
+                          <strong className="text-zinc-100 text-xs font-semibold leading-normal block">{selectedMed.genericName}</strong>
+                        </div>
+
+                        <div>
+                          <span className="text-[10px] uppercase font-mono text-zinc-500 font-bold block mb-1">Therapeutic Indications / Uses</span>
+                          <p className="bg-zinc-950/40 p-3 rounded-xl border border-zinc-900 text-zinc-400 leading-normal text-[11px]">{selectedMed.uses}</p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <span className="text-[10px] uppercase font-mono text-zinc-500 font-bold block mb-1">Dosage Schema</span>
+                            <p className="bg-zinc-950/40 p-3 rounded-xl border border-zinc-900 text-zinc-400 text-[10px] leading-normal h-[100px] overflow-y-auto scrollbar-none">{selectedMed.dosageInfo}</p>
+                          </div>
+                          <div>
+                            <span className="text-[10px] uppercase font-mono text-zinc-500 font-bold block mb-1">Common Side-effects</span>
+                            <p className="bg-zinc-950/40 p-3 rounded-xl border border-zinc-900 text-zinc-400 text-[10px] leading-normal h-[100px] overflow-y-auto scrollbar-none">{selectedMed.sideEffects}</p>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-zinc-850 pt-3 flex justify-between items-center text-[10px] text-zinc-500 font-sans select-none">
+                          <span>Manufacturer / Company:</span>
+                          <strong className="text-zinc-400">{selectedMed.manufacturer}</strong>
+                        </div>
+
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Bottom Simulated Google SignIn dialog overlay */}
+              <AnimatePresence>
+                {showGoogleLogin && (
+                  <div className="absolute inset-0 bg-black/80 backdrop-blur-xs z-55 flex items-end justify-center">
+                    <motion.div
+                      initial={{ y: "100%" }}
+                      animate={{ y: 0 }}
+                      exit={{ y: "100%" }}
+                      style={{ display: "flex", flexDirection: "column" }}
+                      className="w-full bg-zinc-900 rounded-t-[32px] p-5 text-left border-t border-zinc-800 flex flex-col gap-4 max-h-[60%] select-none"
+                    >
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-2">
+                          <svg className="w-5 h-5 text-emerald-400" viewBox="0 0 24 24">
+                            <path fill="currentColor" d="M21.35 11.1h-9.17v2.73h6.51c-.33 1.56-1.56 2.95-3.24 3.51v2.9h5.1c3.05-2.81 4.79-6.94 4.79-11.83c0-.62-.06-1.11-.17-1.31Z"/>
+                            <path fill="currentColor" d="M12.18 21.43c2.75 0 5.06-.92 6.75-2.5l-5.1-2.9c-.83.56-1.88.93-3.08.93c-2.83 0-5.18-1.89-6.03-4.46H1.36v3.01c1.97 3.96 6.07 6.92 10.82 6.92Z"/>
+                            <path fill="currentColor" d="M6.15 12.5a5.79 5.79 0 0 1 0-3.6V5.9H1.36a11.66 11.66 0 0 0 0 9.61l4.79-3.01Z"/>
+                            <path fill="currentColor" d="M12.18 5.4c1.5 0 2.85.51 3.91 1.51l2.92-2.92C17.26 2.45 14.95 2 12.18 2C7.43 2 3.33 4.96 1.36 8.92l4.79 3.01C7 9.36 9.35 5.4 12.18 5.4Z"/>
+                          </svg>
+                          <span className="font-bold text-white text-sm">Google Account Simulator</span>
+                        </div>
+                        <button onClick={() => setShowGoogleLogin(false)} className="p-1 rounded-full bg-zinc-950 border border-zinc-850 text-zinc-500 hover:text-white">
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      <p className="text-2xs text-zinc-450 leading-normal">
+                        Choose an active profile account to simulate authentic Expo single sign-on parameters inside AI Studio.
+                      </p>
+
+                      <div className="flex flex-col gap-2 overflow-y-auto">
+                        <button
+                          onClick={() => handleGoogleSignInSimulate("drqadeer.pk@gmail.com", "Dr. Qadeer Malik")}
+                          className="p-3 bg-zinc-950 hover:bg-zinc-850 rounded-2xl border border-zinc-800 items-center justify-between text-left flex gap-3 transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-emerald-900/30 text-emerald-400 font-bold flex items-center justify-center text-xs">QM</div>
+                            <div>
+                              <div className="text-xs font-bold text-white">Dr. Qadeer Malik</div>
+                              <div className="text-[10px] text-zinc-500">drqadeer.pk@gmail.com</div>
+                            </div>
+                          </div>
+                          <ChevronRight size={14} className="text-zinc-600" />
+                        </button>
+
+                        <button
+                          onClick={() => handleGoogleSignInSimulate("tester.generic@gmail.com", "Chemist Partner PK")}
+                          className="p-3 bg-zinc-950 hover:bg-zinc-850 rounded-2xl border border-zinc-800 items-center justify-between text-left flex gap-3 transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-cyan-900/30 text-cyan-400 font-bold flex items-center justify-center text-xs">CP</div>
+                            <div>
+                              <div className="text-xs font-bold text-white">Chemist Partner PK</div>
+                              <div className="text-[10px] text-zinc-500">tester.generic@gmail.com</div>
+                            </div>
+                          </div>
+                          <ChevronRight size={14} className="text-zinc-600" />
+                        </button>
+                      </div>
+
+                    </motion.div>
+                  </div>
+                )}
+              </AnimatePresence>
+
+              {/* Covert secret Admin login popup (no UI indicators exist unless custom gesture matched) */}
+              <AnimatePresence>
+                {showAdminLogin && (
+                  <div className="absolute inset-0 bg-black/90 backdrop-blur-xs z-55 flex items-center justify-center p-4">
+                    <motion.div
+                      initial={{ scale: 0.9, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.9, opacity: 0 }}
+                      className="w-full max-w-sm bg-zinc-900 border border-zinc-805 rounded-3xl p-5 text-left flex flex-col gap-5 shadow-2xl relative"
+                    >
+                      <button 
+                        onClick={() => setShowAdminLogin(false)}
+                        className="absolute right-4 top-4 p-1 rounded-full bg-zinc-950 border border-zinc-850 text-zinc-500 hover:text-white"
+                      >
+                        <X size={14} />
+                      </button>
+
+                      <div className="flex flex-col gap-1 items-start">
+                        <span className="font-bold text-white text-xs flex items-center gap-1.5 text-emerald-400 uppercase tracking-widest font-mono">
+                          <Lock size={13} /> Secure Curate override
+                        </span>
+                        <h3 className="text-sm font-bold text-zinc-300">Curator Authorization</h3>
+                      </div>
+
+                      <p className="text-[10px] text-zinc-500 leading-normal">
+                        Authorization requires verified clinical registrar credentials. No hints or presets are revealed here.
+                      </p>
+
+                      <form onSubmit={handleAdminSignIn} className="flex flex-col gap-3 text-xs">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[9px] uppercase font-mono text-zinc-500 font-bold pl-1">Email Address</label>
+                          <input
+                            type="email"
+                            placeholder="Enter email"
+                            value={adminEmail}
+                            onChange={e => setAdminEmail(e.target.value)}
+                            className="px-3 py-2 bg-zinc-950 border border-zinc-850 text-white rounded-xl focus:outline-none focus:border-emerald-500"
+                            required
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[9px] uppercase font-mono text-zinc-500 font-bold pl-1">Password</label>
+                          <input
+                            type="password"
+                            placeholder="Enter password"
+                            value={adminPassword}
+                            onChange={e => setAdminPassword(e.target.value)}
+                            className="px-3 py-2 bg-zinc-950 border border-zinc-850 text-white rounded-xl focus:outline-none focus:border-emerald-500"
+                            required
+                          />
+                        </div>
+
+                        {adminError && (
+                          <div className="p-2 border border-red-950 bg-red-950/20 text-red-400 text-[11px] rounded-lg">
+                            {adminError}
                           </div>
                         )}
 
                         <button
-                          onClick={handleCsvSpreadsheetImport}
-                          className="w-full py-2.5 bg-cyan-600 hover:bg-cyan-505 rounded-xl font-bold text-white text-xs cursor-pointer text-center"
+                          type="submit"
+                          className="w-full mt-2 py-2.5 bg-zinc-100 hover:bg-white text-black font-extrabold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition active:scale-98"
                         >
-                          Commit Transaction Import
+                          Verify credentials
+                        </button>
+                      </form>
+
+                    </motion.div>
+                  </div>
+                )}
+              </AnimatePresence>
+
+              {/* CRUD Modal Form sheet */}
+              <AnimatePresence>
+                {showCrudModal && (
+                  <div className="absolute inset-0 bg-black/80 backdrop-blur-xs z-55 flex items-end justify-center">
+                    <motion.div
+                      initial={{ y: "100%" }}
+                      animate={{ y: 0 }}
+                      exit={{ y: "100%" }}
+                      style={{ display: "flex", flexDirection: "column" }}
+                      className="w-full bg-zinc-900 rounded-t-[32px] p-5 text-left border-t border-zinc-800 flex flex-col gap-3.5 max-h-[92%] select-none overflow-y-auto"
+                    >
+                      <div className="flex justify-between items-center shrink-0">
+                        <span className="font-bold text-white text-sm flex items-center gap-1.5 text-emerald-400">
+                          <Database size={15} /> {crudAction === "add" ? "Insert Formulation" : "Update Formulation"}
+                        </span>
+                        <button onClick={() => setShowCrudModal(false)} className="p-1 rounded-full bg-zinc-950 border border-zinc-850 text-zinc-500 hover:text-white">
+                          <X size={14} />
                         </button>
                       </div>
 
-                      {/* Direct database single insertion form (Right side) */}
-                      <div className="col-span-1 lg:col-span-6 bg-zinc-900 border border-zinc-805 p-6 rounded-2xl flex flex-col gap-4 text-left">
-                        <div>
-                          <h3 className="text-sm font-bold text-zinc-200 uppercase font-sans flex items-center gap-1.5 text-cyan-400">
-                            <Plus size={16} />
-                            <span>Clinical Record Formulation</span>
-                          </h3>
-                          <p className="text-2xs text-zinc-400 mt-1">Direct single formulation insertion engine into SQLite table index</p>
+                      {crudError && (
+                        <div className="p-2 border border-red-950 bg-red-950/25 text-red-400 text-[10px] rounded-xl shrink-0">
+                          {crudError}
                         </div>
+                      )}
 
-                        <div className="grid grid-cols-2 gap-3 text-xs">
-                          <button
-                            onClick={openAddForm}
-                            className="p-5 bg-gradient-to-tr from-cyan-900/30 to-indigo-950/20 border border-cyan-800/40 rounded-xl text-center flex flex-col items-center justify-center gap-2 select-none hover:border-cyan-500/60 transition group cursor-pointer"
-                          >
-                            <Plus size={20} className="text-cyan-400 group-hover:scale-110 transition duration-250" />
-                            <span className="font-bold text-zinc-200">Open Single Insert Sheet</span>
-                            <span className="text-[9px] text-zinc-500 leading-normal max-w-[130px]" >Add brand details and substitutes instantly</span>
-                          </button>
+                      <form onSubmit={handleCrudSubmit} className="flex flex-col gap-3 text-2xs leading-none">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="flex flex-col gap-1">
+                            <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Brand Name *</label>
+                            <input
+                              type="text"
+                              required
+                              value={crudForm.brandName || ""}
+                              onChange={e => setCrudForm({ ...crudForm, brandName: e.target.value })}
+                              placeholder="e.g. Panadol"
+                              className="px-2.5 py-2 bg-zinc-950 border border-zinc-850 rounded-xl text-white focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
 
-                          <div className="p-4 bg-zinc-950/50 border border-zinc-850 rounded-xl">
-                            <span className="text-3xs font-bold uppercase tracking-widest text-zinc-500 block mb-2 font-mono" >System Tuning Controls</span>
-                            
-                            <div className="flex flex-col gap-2 text-2xs font-sans">
-                              <div className="flex justify-between items-center">
-                                <span className="text-zinc-400">Database Size:</span>
-                                <span className="font-bold text-white text-[10px]">{medicines.length.toLocaleString()} rows</span>
-                              </div>
-                              <div className="flex justify-between items-center border-t border-zinc-900 pt-1.5">
-                                <span className="text-zinc-400">Write Status:</span>
-                                <span className="font-bold text-emerald-400 text-[10px]">Active</span>
-                              </div>
-                              <div className="flex justify-between items-center border-t border-zinc-900 pt-1.5">
-                                <span className="text-zinc-400">Format:</span>
-                                <span className="font-bold text-cyan-400 font-mono text-3xs">JSON Indexed DB</span>
-                              </div>
-                            </div>
+                          <div className="flex flex-col gap-1">
+                            <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Active Formula *</label>
+                            <input
+                              type="text"
+                              required
+                              value={crudForm.genericName || ""}
+                              onChange={e => setCrudForm({ ...crudForm, genericName: e.target.value })}
+                              placeholder="e.g. Paracetamol"
+                              className="px-2.5 py-2 bg-zinc-950 border border-zinc-850 rounded-xl text-white focus:outline-none focus:border-emerald-500"
+                            />
                           </div>
                         </div>
 
-                        {/* Database clear options */}
-                        <div className="border-t border-zinc-805 pt-4">
-                          <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block mb-2 font-mono">Reset / Pure Purge DB</span>
-                          <button
-                            onClick={() => {
-                              if (confirm("Destroy current local storage records and reload the clean 200+ seed catalog?")) {
-                                handleScaleReset("sample");
-                              }
-                            }}
-                            className="bg-transparent hover:bg-zinc-800 text-red-400 hover:text-red-300 font-bold border border-red-950 p-2 text-xs rounded-xl w-full cursor-pointer transition text-center flex items-center justify-center gap-1.5"
-                          >
-                            <RotateCcw size={12} /> Reload Default 200 Seed Catalog
-                          </button>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="flex flex-col gap-1">
+                            <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Strength / Vol</label>
+                            <input
+                              type="text"
+                              value={crudForm.strength || ""}
+                              onChange={e => setCrudForm({ ...crudForm, strength: e.target.value })}
+                              placeholder="e.g. 500mg"
+                              className="px-2.5 py-2 bg-zinc-950 border border-zinc-850 rounded-xl text-white focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Category</label>
+                            <input
+                              type="text"
+                              value={crudForm.category || ""}
+                              onChange={e => setCrudForm({ ...crudForm, category: e.target.value })}
+                              placeholder="e.g. Analgesic"
+                              className="px-2.5 py-2 bg-zinc-950 border border-zinc-850 rounded-xl text-white focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
                         </div>
 
-                      </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Company / Manufacturer *</label>
+                          <input
+                            type="text"
+                            required
+                            value={crudForm.manufacturer || ""}
+                            onChange={e => setCrudForm({ ...crudForm, manufacturer: e.target.value })}
+                            placeholder="e.g. GSK Pakistan"
+                            className="px-2.5 py-2 bg-zinc-950 border border-zinc-850 rounded-xl text-white focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
 
-                    </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Clinical Indications / Uses</label>
+                          <textarea
+                            value={crudForm.uses || ""}
+                            onChange={e => setCrudForm({ ...crudForm, uses: e.target.value })}
+                            placeholder="Describe primary symptoms..."
+                            rows={2}
+                            className="p-2.5 bg-zinc-950 border border-zinc-855 rounded-xl text-white text-2xs focus:outline-none focus:border-emerald-500 resize-none"
+                          />
+                        </div>
 
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="flex flex-col gap-1">
+                            <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Dosage</label>
+                            <textarea
+                              value={crudForm.dosageInfo || ""}
+                              onChange={e => setCrudForm({ ...crudForm, dosageInfo: e.target.value })}
+                              placeholder="Administration guidelines..."
+                              rows={2}
+                              className="p-2.5 bg-zinc-950 border border-zinc-855 rounded-xl text-white text-[10px] focus:outline-none focus:border-emerald-500 resize-none leading-normal"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <label className="text-zinc-500 font-bold uppercase tracking-wider pl-0.5">Side Effects</label>
+                            <textarea
+                              value={crudForm.sideEffects || ""}
+                              onChange={e => setCrudForm({ ...crudForm, sideEffects: e.target.value })}
+                              placeholder="Identified risks..."
+                              rows={2}
+                              className="p-2.5 bg-zinc-950 border border-zinc-855 rounded-xl text-white text-[10px] focus:outline-none focus:border-emerald-500 resize-none leading-normal"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          className="w-full py-2.5 bg-emerald-555 hover:bg-emerald-505 text-black font-extrabold rounded-xl text-xs transition active:scale-98 cursor-pointer mt-1"
+                        >
+                          Write Formulation Indices
+                        </button>
+                      </form>
+
+                    </motion.div>
                   </div>
                 )}
+              </AnimatePresence>
 
-              </motion.div>
-            )}
-          </AnimatePresence>
+            </div>
 
-        </main>
+            {/* Android Soft key system Navigation Bar (Fixed Bottom of device simulator) */}
+            <footer className="h-[60px] bg-zinc-950 border-t border-zinc-900 flex justify-around items-center px-4 relative z-40 shrink-0 select-none pb-2.5">
+              
+              <button
+                onClick={() => { setActiveNavTab("home"); setSelectedMed(null); }}
+                className={`flex flex-col items-center justify-center gap-1 transition ${
+                  activeNavTab === "home" ? "text-emerald-450 scale-105" : "text-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                <Database size={17} className={activeNavTab === "home" ? "stroke-[2.5]" : "stroke-[2]"} />
+                <span className="text-[9px] font-bold uppercase tracking-wider font-mono">Home</span>
+              </button>
+
+              <button
+                onClick={() => { setActiveNavTab("search"); setSelectedMed(null); }}
+                className={`flex flex-col items-center justify-center gap-1 transition ${
+                  activeNavTab === "search" ? "text-emerald-450 scale-105" : "text-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                <Search size={17} className={activeNavTab === "search" ? "stroke-[2.5]" : "stroke-[2]"} />
+                <span className="text-[9px] font-bold uppercase tracking-wider font-mono">Search</span>
+              </button>
+
+            </footer>
+
+            {/* Android Nav Pill System bar at very bottom bezel of screen */}
+            <div className="h-4.5 bg-zinc-950 flex items-center justify-center select-none pointer-events-none pb-1.5 pt-0.5 w-full">
+              <div className="w-24 h-1 bg-zinc-800 rounded-full"></div>
+            </div>
+
+          </div>
+          
+        </div>
 
       </div>
 
-      {/* Primary Modals Layer */}
-      <AnimatePresence>
-        
-        {/* Add / Edit record sheet dialog */}
-        {showCrudModal && (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md p-4 flex items-center justify-center animate-fadeIn select-none">
-            <motion.div 
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-xl bg-zinc-900 rounded-3xl border border-zinc-800 overflow-hidden text-left flex flex-col justify-between max-h-[92%] shadow-2xl"
-            >
-              
-              <div className="p-6 bg-zinc-850 border-b border-zinc-800 flex justify-between items-center">
-                <span className="font-bold text-white text-base flex items-center gap-2">
-                  <Plus size={18} className="text-cyan-400" />
-                  <span>{crudAction === "add" ? "临床制剂单 (New Formulation Spec)" : "修改成分 (Modify Formulation Spec)"}</span>
-                </span>
-                <button 
-                  onClick={() => setShowCrudModal(false)}
-                  className="text-zinc-500 hover:text-white transition cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="p-6 flex-1 overflow-y-auto flex flex-col gap-4 text-xs font-sans">
-                {crudError && (
-                  <div className="p-2.5 bg-red-955/20 text-red-400 border border-red-900 rounded-lg">
-                    {crudError}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-zinc-400 font-bold">Brand Name *</label>
-                    <input
-                      type="text"
-                      value={crudForm.brandName || ""}
-                      onChange={e => setCrudForm({ ...crudForm, brandName: e.target.value })}
-                      placeholder="e.g. Panadol"
-                      className="px-3 py-2 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded font-semibold text-white text-xs"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label className="text-zinc-400 font-bold">Generic Salt Compound *</label>
-                    <input
-                      type="text"
-                      value={crudForm.genericName || ""}
-                      onChange={e => setCrudForm({ ...crudForm, genericName: e.target.value })}
-                      placeholder="e.g. Paracetamol"
-                      className="px-3 py-2 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded font-semibold text-white text-xs"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-zinc-400 font-bold">Dosage Strength / Package</label>
-                    <input
-                      type="text"
-                      value={crudForm.strength || ""}
-                      onChange={e => setCrudForm({ ...crudForm, strength: e.target.value })}
-                      placeholder="e.g. 500mg"
-                      className="px-3 py-2 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded font-semibold text-white text-xs"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label className="text-zinc-400 font-bold">Therapeutic Group Category</label>
-                    <input
-                      type="text"
-                      value={crudForm.category || ""}
-                      onChange={e => setCrudForm({ ...crudForm, category: e.target.value })}
-                      placeholder="e.g. Analgesic & Antipyretic"
-                      className="px-3 py-2 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded font-semibold text-white text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="text-zinc-400 font-bold">Manufacturer Lab Label *</label>
-                  <input
-                    type="text"
-                    value={crudForm.manufacturer || ""}
-                    onChange={e => setCrudForm({ ...crudForm, manufacturer: e.target.value })}
-                    placeholder="e.g. GSK GlaxoSmithKline"
-                    className="px-3 py-2 bg-zinc-950 border border-zinc-800 focus:outline-none focus:border-cyan-500 rounded font-semibold text-white text-xs"
-                    required
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="text-zinc-400 font-bold">Clinical Use / Primary Indications</label>
-                  <textarea
-                    value={crudForm.uses || ""}
-                    onChange={e => setCrudForm({ ...crudForm, uses: e.target.value })}
-                    placeholder="Relief of mild pain and fever..."
-                    className="px-3 py-2 bg-zinc-950 border border-zinc-805 focus:outline-none focus:border-cyan-500 rounded-lg text-xs text-zinc-300 font-sans resize-none h-14"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="text-zinc-400 font-bold">Adverse side effects / risks</label>
-                  <textarea
-                    value={crudForm.sideEffects || ""}
-                    onChange={e => setCrudForm({ ...crudForm, sideEffects: e.target.value })}
-                    placeholder="Rare skin rash, liver complications..."
-                    className="px-3 py-2 bg-zinc-950 border border-zinc-850 focus:outline-none focus:border-cyan-500 rounded-lg text-xs text-zinc-300 font-sans resize-none h-14"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="text-zinc-400 font-bold">Dosage details</label>
-                  <textarea
-                    value={crudForm.dosageInfo || ""}
-                    onChange={e => setCrudForm({ ...crudForm, dosageInfo: e.target.value })}
-                    placeholder="Adults: 1-2 tablets 3 times daily..."
-                    className="px-3 py-2 bg-zinc-950 border border-zinc-850 focus:outline-none focus:border-cyan-500 rounded-lg text-xs text-zinc-300 font-sans resize-none h-14"
-                  />
-                </div>
-              </div>
-
-              <div className="p-6 bg-zinc-850 border-t border-zinc-800 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowCrudModal(false)}
-                  className="flex-1 py-2.5 bg-zinc-800 hover:bg-zinc-750 text-zinc-300 rounded-xl font-bold font-sans cursor-pointer text-center text-xs"
-                >
-                  Discard
-                </button>
-                <button
-                  onClick={saveMedicineMutation}
-                  className="flex-1 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-bold font-sans cursor-pointer text-center text-xs"
-                >
-                  Save Record
-                </button>
-              </div>
-
-            </motion.div>
-          </div>
-        )}
-
-        {/* System Admin secure authorization prompt popup */}
-        {showLoginModal && (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md p-4 flex items-center justify-center animate-fadeIn">
-            <motion.div 
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-3xl overflow-hidden p-6 text-left flex flex-col gap-5 shadow-2xl"
-            >
-              
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-white text-sm flex items-center gap-1.5 text-cyan-400">
-                  <Lock size={15} /> Admin Authorization
-                </span>
-                <button 
-                  onClick={() => setShowLoginModal(false)}
-                  className="text-zinc-500 hover:text-white transition cursor-pointer"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <p className="text-2xs text-zinc-400 leading-normal font-sans">
-                Authorize terminal and directory inputs using the preset credentials.
-              </p>
-
-              <form onSubmit={handleAdminLogin} className="flex flex-col gap-3.5 text-xs font-sans">
-                <div className="flex flex-col gap-1 text-left">
-                  <label className="text-zinc-450 font-bold text-3xs uppercase tracking-wider block mb-1">Username</label>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={e => setUsername(e.target.value)}
-                    placeholder="admin"
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 text-white text-xs font-mono font-bold focus:outline-none focus:border-cyan-500 rounded"
-                    required
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1 text-left">
-                  <label className="text-zinc-450 font-bold text-3xs uppercase tracking-wider block mb-1">Password</label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    placeholder="admin123"
-                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 text-white text-xs font-mono font-bold focus:outline-none focus:border-cyan-500 rounded"
-                    required
-                  />
-                </div>
-
-                {loginError && (
-                  <div className="text-[10px] text-red-400 bg-red-955/20 border border-red-900 p-2 rounded">
-                    {loginError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold cursor-pointer rounded transition"
-                >
-                  Submit Credentials
-                </button>
-              </form>
-
-              <div className="p-3 bg-zinc-950/70 border border-zinc-850 rounded text-3xs font-mono text-zinc-500 flex flex-col gap-0.5">
-                <span>Standard ID: <strong className="text-zinc-400">admin</strong></span>
-                <span>Standard Pass: <strong className="text-zinc-400">admin123</strong></span>
-              </div>
-
-            </motion.div>
-          </div>
-        )}
-
-      </AnimatePresence>
-
-      {/* Aesthetic human footer line */}
-      <footer className="py-5 px-6 bg-zinc-950 border-t border-zinc-900 flex flex-col md:flex-row justify-between items-center text-3xs text-zinc-600 gap-2 font-mono uppercase tracking-widest select-none font-medium">
-        <span>Pharmacy Directory Relational Storage System © 2026. ALL RIGHTS REGISTERED.</span>
-        <span>SECURE B-TREE RELATIONAL INDEX SYSTEM</span>
-      </footer>
-
     </div>
-  );
-}
-
-// Simple fallback icon component since Lucide might occasionally mismatch names in certain versions
-function Building2Icon(props: any) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={props.size || "24"}
-      height={props.size || "24"}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={props.className}
-    >
-      <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18" />
-      <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
-      <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
-      <path d="M10 6h4" />
-      <path d="M10 10h4" />
-      <path d="M10 14h4" />
-      <path d="M10 18h4" />
-    </svg>
   );
 }

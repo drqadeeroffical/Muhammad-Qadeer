@@ -748,7 +748,7 @@ const STRENGTHS = [
  */
 export function generate5000Medicines(): Medicine[] {
   const result: Medicine[] = [...SAMPLE_MEDICINES];
-  const desiredTotal = 5021;
+  const desiredTotal = 10025;
   
   // Use a pseudo-random generator with a seed to get consistent results
   let seed = 12345;
